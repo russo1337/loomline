@@ -1,0 +1,80 @@
+name: Desktop checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+        env:
+          TZ: America/Los_Angeles
+      - run: npm test
+        env:
+          TZ: Pacific/Auckland
+      - run: npm run build
+      - run: npm run test:desktop
+        if: runner.os != 'Linux'
+      - run: xvfb-run -a npm run test:desktop
+        if: runner.os == 'Linux'
+      - run: npm run make
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Loomline-${{ runner.os }}
+          path: out/make/
+  portable_create:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --experimental-strip-types tests/portable.mjs create portable.loomline
+        env:
+          TZ: Europe/Zurich
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portable-create
+          path: portable.loomline
+  portable_edit:
+    runs-on: windows-latest
+    needs: portable_create
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: portable-create
+      - run: node --experimental-strip-types tests/portable.mjs edit portable.loomline
+        env:
+          TZ: America/Los_Angeles
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portable-edit
+          path: portable.loomline
+  portable_verify:
+    runs-on: ubuntu-latest
+    needs: portable_edit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: portable-edit
+      - run: node --experimental-strip-types tests/portable.mjs verify portable.loomline
+        env:
+          TZ: Pacific/Auckland
