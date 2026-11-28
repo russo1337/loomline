@@ -57,8 +57,19 @@ export async function browse() {
   );
 }
 export const serialize = (p: Project) => JSON.stringify(p, null, 2) + "\n";
-export async function draft(text: string | null) {
+export async function draft(
+  text: string | null,
+  filename: string | null = null,
+) {
   if (desktop) await desktop.draft(text);
   else if (text === null) localStorage.removeItem("loomline.recovery");
-  else localStorage.setItem("loomline.recovery", text);
+  else
+    localStorage.setItem(
+      "loomline.recovery",
+      JSON.stringify({
+        kind: "browser-draft",
+        filename,
+        project: JSON.parse(text),
+      }),
+    );
 }

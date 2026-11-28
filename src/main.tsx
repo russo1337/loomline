@@ -70,6 +70,7 @@ function App() {
     }),
     { p, s } = state,
     live = useRef(state);
+  const browserFilename = useRef<string | null>(null);
   const [library, setLibrary] = useState(true),
     [recents, setRecents] = useState<Recent[]>([]),
     [sample, setSample] = useState(true);
@@ -120,7 +121,7 @@ function App() {
   const persist = async (v: State) => {
     const dirty = v.p !== saved.current;
     setModified(dirty);
-    await draft(dirty ? serialize(v.p) : null);
+    await draft(dirty ? serialize(v.p) : null, browserFilename.current);
   };
   const edit: Edit = (fn) => {
     void run(async () => {
@@ -164,13 +165,23 @@ function App() {
     if (!safeReplace()) return;
     await desktop?.adopt(true);
     if (!desktop) await draft(null);
+    browserFilename.current = f.name;
     reset(v, false);
     setMessage("Opened " + f.name);
     await remember(q, f.name, f.text);
   };
   const act = (name: string) => {
     if (
-      ["save", "saveAs", "close", "open", "new", "print"].includes(name) &&
+      [
+        "projects",
+        "save",
+        "saveAs",
+        "close",
+        "open",
+        "external",
+        "new",
+        "print",
+      ].includes(name) &&
       document.activeElement instanceof HTMLElement
     )
       document.activeElement.blur();
@@ -188,14 +199,25 @@ function App() {
       if (name === "save" || name === "saveAs") {
         const v = live.current,
           text = serialize(v.p);
+        let filename = browserFilename.current ?? v.p.name + ".loomline";
         if (desktop) {
           if (!(await desktop.save(text, name === "saveAs", v.p.name))) return;
-        } else download(text, v.p.name + ".loomline", "application/json");
+        } else {
+          if (name === "saveAs") {
+            const choice = window.prompt("Save project as", filename)?.trim();
+            if (!choice) return;
+            filename = choice.endsWith(".loomline")
+              ? choice
+              : choice + ".loomline";
+          }
+          download(text, filename, "application/json");
+          browserFilename.current = filename;
+        }
         saved.current = v.p;
         await persist(v);
         setMessage("Project saved");
         setSample(false);
-        await remember(v.p, v.p.name + ".loomline", text);
+        await remember(v.p, filename, text);
         return;
       }
       if (name === "open" || name === "external")
@@ -205,6 +227,7 @@ function App() {
         const q = emptyProject();
         await desktop?.adopt(false);
         if (!desktop) await draft(null);
+        browserFilename.current = null;
         reset({ p: q, s: {} }, false);
         setView("Settings");
         return;
@@ -239,7 +262,10 @@ function App() {
         ? await desktop.recover()
         : localStorage.getItem("loomline.recovery");
       if (text) {
-        const q = JSON.parse(text);
+        const recovered = JSON.parse(text);
+        const wrapped = !desktop && recovered?.kind === "browser-draft";
+        const q = wrapped ? recovered.project : recovered;
+        if (wrapped) browserFilename.current = recovered.filename;
         const v = { p: q, s: await compute(q) };
         if (desktop) await desktop.resume();
         reset(v, true);

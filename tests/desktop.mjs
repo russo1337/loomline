@@ -1,3 +1,4 @@
+import { checkLibraryFixes } from "./library-regressions.mjs";
 import { checkContextMenuFixes } from "./context-menu-regressions.mjs";
 import { _electron as electron, expect } from "@playwright/test";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
@@ -262,6 +263,7 @@ try {
     page,
     path.join(dir, "context-regression.loomline"),
   );
+  await checkLibraryFixes(app, page);
   if (errors.length) throw Error(errors.join("\n"));
   console.log(
     "Desktop editing, undo, baseline, file exchange, recovery and navigation passed.",
