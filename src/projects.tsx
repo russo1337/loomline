@@ -1,3 +1,4 @@
+import { useMenu } from "./contextMenu";
 import { Icon } from "./icons";
 import { desktop, type Recent } from "./io";
 type Props = {
@@ -20,8 +21,17 @@ export function Projects({
   choose,
   forget,
 }: Props) {
+  const menu = useMenu();
+  const libraryActions = () => [
+    { label: "New project", run: create },
+    { label: "Open file…", run: open },
+  ];
   return (
-    <section className="project-library">
+    <section
+      className="project-library"
+      tabIndex={0}
+      {...menu("Projects", libraryActions)}
+    >
       <div className="library-cover">
         <div>
           <h1>Projects</h1>
@@ -54,7 +64,17 @@ export function Projects({
         {entries.length ? (
           <ul className="file-list">
             {entries.map((entry) => (
-              <li key={entry.key}>
+              <li
+                key={entry.key}
+                {...menu(entry.name, () => [
+                  { label: "Open project", run: () => choose(entry.key) },
+                  null,
+                  {
+                    label: "Remove from recents",
+                    run: () => forget(entry.key),
+                  },
+                ])}
+              >
                 <button className="file-row" onClick={() => choose(entry.key)}>
                   <span className="file-symbol">
                     <Icon name="file" size={23} />
@@ -91,7 +111,14 @@ export function Projects({
         {!desktop && entries.length > 0 && (
           <small>Recent projects open the copy stored in this browser.</small>
         )}
-        <div className="continue-project">
+        <div
+          className="continue-project"
+          {...menu(current, () => [
+            { label: "Resume project", run: resume },
+            null,
+            ...libraryActions(),
+          ])}
+        >
           <Icon name="schedule" />
           <div>
             <small>{example ? "Example project" : "Current project"}</small>

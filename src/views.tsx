@@ -1,3 +1,4 @@
+import { useMenu, type TaskActions } from "./contextMenu";
 import { useState } from "react";
 import { day, iso, ordered, uid, type Project } from "./model";
 import { workload, type Schedule } from "./schedule";
@@ -13,36 +14,42 @@ export const money = (n: number, p: Project) =>
     maximumFractionDigits: 2,
   }).format(n);
 export function People({
+  taskActions,
   p,
   s,
   edit,
   jump,
 }: {
+  taskActions: TaskActions;
   p: Project;
   s: Schedule;
   edit: Edit;
   jump: (id: string) => void;
 }) {
+  const menu = useMenu();
   const [open, setOpen] = useState<string | null>(null);
+  const addPerson = () => {
+    const id = uid();
+    edit((q) => {
+      q.resources.push({
+        id,
+        name: "New person",
+        role: "",
+        hourlyRate: 0,
+        capacity: 100,
+      });
+    });
+    setOpen(id);
+  };
   return (
-    <div className="viewbody">
+    <div
+      className="viewbody"
+      tabIndex={0}
+      {...menu("Workload", () => [{ label: "Add person", run: addPerson }])}
+    >
       <div className="spread">
         <h2>Team capacity</h2>
-        <button
-          onClick={() => {
-            const id = uid();
-            edit((q) => {
-              q.resources.push({
-                id,
-                name: "New person",
-                role: "",
-                hourlyRate: 0,
-                capacity: 100,
-              });
-            });
-            setOpen(id);
-          }}
-        >
+        <button onClick={addPerson}>
           <Icon name="plus" /> Add person
         </button>
       </div>
@@ -51,7 +58,48 @@ export function People({
         const peak = load.reduce((a, [, v]) => Math.max(a, v.percent), 0),
           over = load.filter(([, v]) => v.percent > r.capacity);
         return (
-          <section className="person" key={r.id}>
+          <section
+            className="person"
+            key={r.id}
+            {...menu(r.name, () => [
+              {
+                label: "Edit person",
+                run: () => {
+                  setOpen(r.id);
+                  requestAnimationFrame(() =>
+                    document
+                      .querySelector<HTMLInputElement>(".person-content input")
+                      ?.focus(),
+                  );
+                },
+              },
+              {
+                label: open === r.id ? "Hide assignments" : "Show assignments",
+                run: () => setOpen(open === r.id ? null : r.id),
+              },
+              { label: "Add person", run: addPerson },
+              null,
+              {
+                label: "Remove person…",
+                danger: true,
+                run: () => {
+                  if (
+                    !confirm(
+                      "Remove " + r.name + " and their task assignments?",
+                    )
+                  )
+                    return;
+                  edit((q) => {
+                    q.resources = q.resources.filter((x) => x.id !== r.id);
+                    for (const t of q.tasks)
+                      t.assignments = t.assignments.filter(
+                        (a) => a.resource !== r.id,
+                      );
+                  });
+                },
+              },
+            ])}
+          >
             <button
               className="person-head"
               onClick={() => setOpen(open === r.id ? null : r.id)}
@@ -108,6 +156,21 @@ export function People({
                   .map((t) => (
                     <button
                       className="assignment"
+                      {...menu(t.name, () => [
+                        { label: "Show in schedule", run: () => jump(t.id) },
+                        {
+                          label: "Unassign " + r.name,
+                          run: () =>
+                            edit((q) => {
+                              const task = q.tasks.find((x) => x.id === t.id)!;
+                              task.assignments = task.assignments.filter(
+                                (a) => a.resource !== r.id,
+                              );
+                            }),
+                        },
+                        null,
+                        ...taskActions(t.id),
+                      ])}
                       key={t.id}
                       onClick={() => jump(t.id)}
                     >
@@ -126,7 +189,11 @@ export function People({
                           {fmt(iso(d))} · {v.percent}%
                         </b>
                         {v.ids.map((id) => (
-                          <button key={id} onClick={() => jump(id)}>
+                          <button
+                            key={id}
+                            {...menu("Assignment", () => taskActions(id))}
+                            onClick={() => jump(id)}
+                          >
                             {p.tasks.find((t) => t.id === id)!.name}
                           </button>
                         ))}
@@ -146,14 +213,19 @@ export function People({
   );
 }
 export function Network({
+  taskActions,
+  edit,
   p,
   s,
   jump,
 }: {
+  taskActions: TaskActions;
+  edit: Edit;
   p: Project;
   s: Schedule;
   jump: (id: string) => void;
 }) {
+  const menu = useMenu();
   const parents = new Set(p.tasks.map((t) => t.parent)),
     tasks = ordered(p).filter((t) => !parents.has(t.id)),
     level = new Map<string, number>(),
@@ -211,14 +283,45 @@ export function Network({
             t.links.map((l, i) => {
               const a = pos.get(l.from)!,
                 b = pos.get(t.id)!;
+              const d = `M${a.x + 178} ${a.y + 33} H${a.x + 195} V${b.y + 33} H${b.x}`;
+              const label =
+                (p.tasks.find((x) => x.id === l.from)?.name ?? "Predecessor") +
+                " → " +
+                t.name;
               return (
-                <path
+                <g
                   key={t.id + i}
-                  d={`M${a.x + 178} ${a.y + 33} H${a.x + 195} V${b.y + 33} H${b.x}`}
-                  fill="none"
-                  stroke="#6263bd"
-                  markerEnd="url(#arrow)"
-                />
+                  tabIndex={0}
+                  aria-label={label}
+                  {...menu(label, () => [
+                    { label: "Show predecessor", run: () => jump(l.from) },
+                    { label: "Show successor", run: () => jump(t.id) },
+                    null,
+                    {
+                      label: "Remove dependency",
+                      run: () =>
+                        edit((q) => {
+                          const task = q.tasks.find((x) => x.id === t.id)!;
+                          task.links = task.links.filter(
+                            (x) => x.from !== l.from,
+                          );
+                        }),
+                    },
+                  ])}
+                >
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke="transparent"
+                    strokeWidth="12"
+                  />
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke="#6263bd"
+                    markerEnd="url(#arrow)"
+                  />
+                </g>
               );
             }),
           )}
@@ -228,6 +331,7 @@ export function Network({
           return (
             <button
               className="node"
+              {...menu(t.name, () => taskActions(t.id))}
               style={{ left: x, top: y }}
               key={t.id}
               onClick={() => jump(t.id)}
@@ -256,16 +360,19 @@ const esc = (s: string) =>
       ]!,
   );
 export function Reports({
+  taskActions,
   p,
   s,
   print,
   onError,
 }: {
+  taskActions: TaskActions;
   p: Project;
   s: Schedule;
   print: () => void;
   onError: (s: string) => void;
 }) {
+  const menu = useMenu();
   const tasks = ordered(p),
     headers = [
       "Task",
@@ -355,18 +462,24 @@ export function Reports({
       "text/calendar",
     );
   };
+  const png = () => void exportChart(p, s).catch((e) => onError(e.message));
+  const reportActions = () => [
+    { label: "Export chart PNG", run: png },
+    { label: "Export CSV", run: csv },
+    { label: "Export HTML", run: html },
+    { label: "Export calendar", run: ical },
+    { label: "Print / PDF…", run: print },
+  ];
   return (
-    <div className="viewbody report">
+    <div
+      className="viewbody report"
+      tabIndex={0}
+      {...menu("Report", reportActions)}
+    >
       <div className="spread">
         <h2>Project report</h2>
         <div className="actions">
-          <button
-            onClick={() =>
-              void exportChart(p, s).catch((e) => onError(e.message))
-            }
-          >
-            Chart PNG
-          </button>
+          <button onClick={png}>Chart PNG</button>
           <button onClick={csv}>CSV</button>
           <button onClick={html}>HTML</button>
           <button onClick={ical}>Calendar</button>
@@ -385,7 +498,15 @@ export function Reports({
         </thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={tasks[i].id}>
+            <tr
+              key={tasks[i].id}
+              tabIndex={0}
+              {...menu(tasks[i].name, () => [
+                ...taskActions(tasks[i].id),
+                null,
+                ...reportActions(),
+              ])}
+            >
               {r.map((v, j) => (
                 <td key={j}>{v}</td>
               ))}

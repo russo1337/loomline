@@ -18,6 +18,8 @@ Projects opens on launch and lists the files you recently opened or saved, newes
 
 **Dependencies** opens the project network. Select a node to inspect its task. **Reports** provides the schedule and costs, CSV, HTML, all-day calendar events, a PNG chart, and printing through the system dialog. Use the system PDF destination to save a printable report.
 
+Right-click a task, timeline bar, person, assignment, dependency, report row, or recent project to see actions for that item. With the item focused, press **Shift+F10** or the **Menu** key to open the same menu. Use the arrow keys and Enter to choose an action, or Escape to dismiss.
+
 ## Documents and recovery
 
 **File → Save** writes the current project. **Save As** creates a separate copy. The format stores stable IDs, dependency relationships, assignments, work calendars, baseline dates, and task properties. Dates use calendar-day precision. Costs use the project currency; planned labor cost equals working days × hours per day × assignment fraction × hourly rate. Group totals include their child costs.

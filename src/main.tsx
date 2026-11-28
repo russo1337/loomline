@@ -24,6 +24,7 @@ import {
   forgetRecent,
 } from "./library";
 import type { Recent } from "./io";
+import { MenuProvider, useMenu, type TaskActions } from "./contextMenu";
 import "./style.css";
 
 const worker = new Worker(new URL("./worker.ts", import.meta.url), {
@@ -60,6 +61,8 @@ const views: Record<View, string> = {
   Settings: "settings",
 };
 function App() {
+  const menu = useMenu();
+  const [inspectorTab, setInspectorTab] = useState("Details");
   const [state, setState] = useState<State>(() => {
       const p = example();
       return { p, s: schedule(p) };
@@ -284,17 +287,19 @@ function App() {
       window.removeEventListener("beforeunload", before);
     };
   }, [modified]);
-  const add = () => {
+  const add = (anchor = selected, child = false) => {
     const t = makeTask(
       "New task",
-      selected && s[selected] ? s[selected].start : today(),
+      anchor && s[anchor] ? s[anchor].start : today(),
     );
-    const sibling = p.tasks.find((t) => t.id === selected);
-    t.parent = sibling?.parent ?? null;
+    const sibling = p.tasks.find((t) => t.id === anchor);
+    t.parent = child ? anchor : (sibling?.parent ?? null);
     edit((q) => {
-      const i = q.tasks.findIndex((x) => x.id === selected);
+      const i = q.tasks.findIndex((x) => x.id === anchor);
       q.tasks.splice(i < 0 ? q.tasks.length : i + 1, 0, t);
     });
+    setView("Schedule");
+    setCollapsed(new Set());
     setQuery("");
     setFocus(t.id);
     select(t.id);
@@ -310,6 +315,7 @@ function App() {
     });
   const current = p.tasks.find((t) => t.id === selected);
   const jump = (id: string) => {
+    setInspectorTab("Details");
     setReveal(id);
     setView("Schedule");
     select(id);
@@ -351,20 +357,169 @@ function App() {
       leaves.reduce((a, t) => a + t.progress * (work ? t.days : 1), 0) /
         (work || leaves.length || 1),
     );
-  const remove = () => {
+  const remove = (target = current) => {
     if (
-      !current ||
-      !confirm("Delete “" + current.name + "” and its child tasks?")
+      !target ||
+      !confirm("Delete “" + target.name + "” and its child tasks?")
     )
       return;
     edit((q) => {
-      const ids = descendants(q, current.id);
+      const ids = descendants(q, target.id);
       q.tasks = q.tasks.filter((t) => !ids.has(t.id));
       for (const t of q.tasks)
         t.links = t.links.filter((l) => !ids.has(l.from));
     });
     select(null);
   };
+  const captureBaseline = () => {
+    const id = uid();
+    edit((q) => {
+      q.baselines.push({
+        id,
+        name: "Baseline " + (q.baselines.length + 1),
+        spans: Object.fromEntries(
+          Object.entries(live.current.s).map(([k, v]) => [
+            k,
+            { start: v.start, finish: v.finish },
+          ]),
+        ),
+      });
+    });
+    setBase(id);
+  };
+  const taskActions: TaskActions = (id) => {
+    const task = p.tasks.find((t) => t.id === id)!;
+    const group = groups.has(id);
+    const canGroup = (id: string) =>
+      !p.tasks.some((t) => t.links.some((l) => l.from === id)) &&
+      !p.tasks.find((t) => t.id === id)!.links.length;
+    const siblings = p.tasks.filter((t) => t.parent === task.parent),
+      position = siblings.findIndex((t) => t.id === id),
+      previous = siblings[position - 1],
+      next = siblings[position + 1];
+    const swapWith = (neighbor: string) =>
+      edit((q) => {
+        const a = q.tasks.findIndex((t) => t.id === id),
+          b = q.tasks.findIndex((t) => t.id === neighbor);
+        [q.tasks[a], q.tasks[b]] = [q.tasks[b], q.tasks[a]];
+      });
+    const inspect = (tab: string) => {
+      jump(id);
+      setInspectorTab(tab);
+    };
+    return [
+      { label: "Task details", run: () => inspect("Details") },
+      {
+        label: "Rename task",
+        run: () => {
+          jump(id);
+          setFocus(id);
+        },
+      },
+      ...(!group
+        ? [
+            { label: "Edit dependencies", run: () => inspect("Links") },
+            { label: "Assign people", run: () => inspect("People") },
+            {
+              label:
+                task.progress === 100 ? "Mark incomplete" : "Mark complete",
+              run: () =>
+                edit((q) => {
+                  q.tasks.find((t) => t.id === id)!.progress =
+                    task.progress === 100 ? 0 : 100;
+                }),
+            },
+            {
+              label: task.days
+                ? "Convert to milestone"
+                : "Convert to one-day task",
+              run: () =>
+                edit((q) => {
+                  q.tasks.find((t) => t.id === id)!.days = task.days ? 0 : 1;
+                }),
+            },
+          ]
+        : []),
+      null,
+      {
+        label: group ? "Duplicate group" : "Duplicate task",
+        run: () =>
+          edit((q) => {
+            const ids = descendants(q, id),
+              copies = q.tasks
+                .filter((t) => ids.has(t.id))
+                .map((t) => structuredClone(t));
+            const newIds = new Map(copies.map((t) => [t.id, uid()]));
+            for (const t of copies) {
+              if (t.id === id) t.name += " (copy)";
+              t.id = newIds.get(t.id)!;
+              if (t.parent) t.parent = newIds.get(t.parent) ?? t.parent;
+              for (const l of t.links) l.from = newIds.get(l.from) ?? l.from;
+            }
+            q.tasks.splice(
+              q.tasks.findIndex((t) => t.id === id) + 1,
+              0,
+              ...copies,
+            );
+          }),
+      },
+      { label: "Add sibling task", run: () => add(id) },
+      {
+        label: "Add subtask",
+        disabled: !canGroup(id),
+        run: () => add(id, true),
+      },
+      {
+        label: "Move up",
+        disabled: !previous,
+        run: () => swapWith(previous.id),
+      },
+      { label: "Move down", disabled: !next, run: () => swapWith(next.id) },
+      {
+        label: "Indent",
+        disabled: !previous || !canGroup(previous.id),
+        run: () => indent(id, false),
+      },
+      { label: "Outdent", disabled: !task.parent, run: () => indent(id, true) },
+      ...(group
+        ? [
+            {
+              label: collapsed.has(id) ? "Expand group" : "Collapse group",
+              run: () => {
+                setView("Schedule");
+                setCollapsed((old) => {
+                  const value = new Set(old);
+                  if (!value.delete(id)) value.add(id);
+                  return value;
+                });
+              },
+            },
+          ]
+        : []),
+      null,
+      {
+        label: group ? "Delete group…" : "Delete task…",
+        danger: true,
+        run: () => remove(task),
+      },
+    ];
+  };
+  const projectMenu = () => [
+    {
+      label: "Project settings",
+      run: () => {
+        setLibrary(false);
+        setView("Settings");
+      },
+    },
+    { label: "Save", run: () => act("save") },
+    { label: "Save as…", run: () => act("saveAs") },
+    { label: "Print report…", run: () => act("print") },
+    null,
+    { label: "Recent projects", run: () => act("projects") },
+    { label: "Open file…", run: () => act("open") },
+    { label: "New project", run: () => act("new") },
+  ];
   return (
     <div className="app">
       <aside className="sidebar">
@@ -459,7 +614,11 @@ function App() {
                 </button>
               </div>
             </header>
-            <section className="hero">
+            <section
+              className="hero"
+              tabIndex={0}
+              {...menu(p.name, projectMenu)}
+            >
               <h1>{p.name}</h1>
               <div className="meta">
                 <span>
@@ -564,47 +723,74 @@ function App() {
                     >
                       <Icon name="panel" />
                     </button>
-                    <button className="primary" onClick={add}>
+                    <button className="primary" onClick={() => add()}>
                       <Icon name="plus" /> Add task
                     </button>
                   </div>
                 </div>
                 <div className="workspace">
-                  <Timeline
-                    p={p}
-                    s={preview ?? s}
-                    selected={selected}
-                    select={select}
-                    inspect={() => setInspecting(true)}
-                    collapsed={collapsed}
-                    toggle={(id) =>
-                      setCollapsed((v) => {
-                        const a = new Set(v);
-                        if (!a.delete(id)) a.add(id);
-                        return a;
-                      })
-                    }
-                    query={query}
-                    zoom={zoom}
-                    base={base}
-                    rename={(id, v) =>
-                      edit((q) => {
-                        q.tasks.find((t) => t.id === id)!.name = v;
-                      })
-                    }
-                    add={add}
-                    indent={indent}
-                    drag={drag}
-                    cancel={() => {
-                      previewId.current++;
-                      setPreview(null);
-                    }}
-                    focusId={focus}
-                    consumeFocus={() => setFocus(null)}
-                    origin={day(start) - 2}
-                    critical={critical}
-                    reveal={reveal}
-                  />
+                  <div
+                    className="schedule-pane"
+                    tabIndex={0}
+                    {...menu("Schedule", () => [
+                      { label: "Add task", run: () => add(null) },
+                      {
+                        label: critical
+                          ? "Hide critical path"
+                          : "Show critical path",
+                        run: () => setCritical(!critical),
+                      },
+                      { label: "Capture baseline", run: captureBaseline },
+                      null,
+                      {
+                        label: "Undo",
+                        disabled: !undo.current.length,
+                        run: () => act("undo"),
+                      },
+                      {
+                        label: "Redo",
+                        disabled: !redo.current.length,
+                        run: () => act("redo"),
+                      },
+                    ])}
+                  >
+                    <Timeline
+                      p={p}
+                      s={preview ?? s}
+                      selected={selected}
+                      select={select}
+                      inspect={() => setInspecting(true)}
+                      collapsed={collapsed}
+                      toggle={(id) =>
+                        setCollapsed((v) => {
+                          const a = new Set(v);
+                          if (!a.delete(id)) a.add(id);
+                          return a;
+                        })
+                      }
+                      query={query}
+                      zoom={zoom}
+                      base={base}
+                      rename={(id, v) =>
+                        edit((q) => {
+                          q.tasks.find((t) => t.id === id)!.name = v;
+                        })
+                      }
+                      taskActions={taskActions}
+                      add={add}
+                      indent={indent}
+                      drag={drag}
+                      cancel={() => {
+                        previewId.current++;
+                        setPreview(null);
+                      }}
+                      focusId={focus}
+                      consumeFocus={() => setFocus(null)}
+                      origin={day(start) - 2}
+                      critical={critical}
+                      reveal={reveal}
+                    />
+                  </div>
                   {current && inspecting && (
                     <Inspector
                       key={current.id}
@@ -613,7 +799,9 @@ function App() {
                       s={preview ?? s}
                       edit={edit}
                       close={() => setInspecting(false)}
-                      remove={remove}
+                      remove={() => remove()}
+                      tab={inspectorTab}
+                      setTab={setInspectorTab}
                     />
                   )}
                 </div>
@@ -640,20 +828,7 @@ function App() {
                     value={base}
                     onChange={(e) => {
                       if (e.target.value === "new") {
-                        const id = uid();
-                        edit((q) => {
-                          q.baselines.push({
-                            id,
-                            name: "Baseline " + (q.baselines.length + 1),
-                            spans: Object.fromEntries(
-                              Object.entries(live.current.s).map(([k, v]) => [
-                                k,
-                                { start: v.start, finish: v.finish },
-                              ]),
-                            ),
-                          });
-                        });
-                        setBase(id);
+                        captureBaseline();
                       } else setBase(e.target.value);
                     }}
                   >
@@ -668,11 +843,24 @@ function App() {
                 </div>
               </>
             ) : view === "Workload" ? (
-              <People p={p} s={s} edit={edit} jump={jump} />
+              <People
+                taskActions={taskActions}
+                p={p}
+                s={s}
+                edit={edit}
+                jump={jump}
+              />
             ) : view === "Dependencies" ? (
-              <Network p={p} s={s} jump={jump} />
+              <Network
+                edit={edit}
+                taskActions={taskActions}
+                p={p}
+                s={s}
+                jump={jump}
+              />
             ) : view === "Reports" ? (
               <Reports
+                taskActions={taskActions}
                 p={p}
                 s={s}
                 onError={setError}
@@ -710,4 +898,8 @@ function App() {
     </div>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  <MenuProvider>
+    <App />
+  </MenuProvider>,
+);

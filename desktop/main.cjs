@@ -79,6 +79,16 @@ async function launch() {
     },
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("context-menu", (_event, { isEditable, editFlags }) => {
+    if (!isEditable) return;
+    Menu.buildFromTemplate([
+      { role: "cut", enabled: editFlags.canCut },
+      { role: "copy", enabled: editFlags.canCopy },
+      { role: "paste", enabled: editFlags.canPaste },
+      { type: "separator" },
+      { role: "selectAll", enabled: editFlags.canSelectAll },
+    ]).popup({ window: win });
+  });
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.on("close", (e) => {
     if (allowClose || !rendererReady) return;

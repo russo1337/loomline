@@ -1181,3 +1181,51 @@ details input {
     font-size: 10px;
   }
 }
+.context-menu {
+  position: fixed;
+  z-index: 30;
+  min-width: 195px;
+  max-width: calc(100vw - 8px);
+  max-height: calc(100dvh - 8px);
+  overflow: auto;
+  padding: 5px;
+  border: 1px solid #c9c5d3;
+  border-radius: 9px;
+  background: #fffdf9;
+  box-shadow: 0 6px 24px #211f3630;
+}
+.context-menu button {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: none;
+  border-radius: 4px;
+  padding: 5px 12px;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 500;
+}
+.context-menu button:enabled:hover,
+.context-menu button:focus {
+  background: #303ec8;
+  color: white;
+  outline: 0;
+}
+.context-menu hr {
+  border: 0;
+  border-top: 1px solid #e1dce4;
+  margin: 4px 5px;
+}
+.context-menu .destructive {
+  color: #ab2142;
+}
+@media print {
+  .context-menu {
+    display: none;
+  }
+}
+.schedule-pane {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
