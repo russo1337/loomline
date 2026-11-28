@@ -4,7 +4,7 @@ module.exports = {
     icon: "assets/loomline",
     appBundleId: "com.russo1337.loomline",
     ignore: [
-      /^\/(src|tests|out|\.github|\.git)(\/|$)/,
+      /^\/(src|tests|tools|out|\.github|\.git)(\/|$)/,
       /^\/node_modules\/(?!electron-squirrel-startup|debug|ms)/,
     ],
     extendInfo: {
