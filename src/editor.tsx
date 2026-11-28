@@ -1,3 +1,4 @@
+import { useMenu } from "./contextMenu";
 import { useState } from "react";
 import { descendants, type Project, type Task, type Relation } from "./model";
 import type { Schedule } from "./schedule";
@@ -46,6 +47,8 @@ export function Inspector({
   edit,
   close,
   remove,
+  tab,
+  setTab,
 }: {
   p: Project;
   t: Task;
@@ -53,13 +56,19 @@ export function Inspector({
   edit: Edit;
   close: () => void;
   remove: () => void;
+  tab: string;
+  setTab: (tab: string) => void;
 }) {
-  const [tab, setTab] = useState("Details"),
-    [pred, setPred] = useState(""),
+  const menu = useMenu();
+  const [pred, setPred] = useState(""),
     [relation, setRelation] = useState<Relation>("FS"),
     [lag, setLag] = useState(0);
   const change = (fn: (task: Task) => void) =>
     edit((q) => fn(q.tasks.find((x) => x.id === t.id)!));
+  const unlink = (id: string) =>
+    change((t) => {
+      t.links = t.links.filter((l) => l.from !== id);
+    });
   const parents = new Set(p.tasks.map((x) => x.parent)),
     group = parents.has(t.id),
     kids = descendants(p, t.id);
@@ -228,7 +237,13 @@ export function Inspector({
               Predecessors determine the earliest date this task can move to.
             </p>
             {t.links.map((l, i) => (
-              <div className="lineitem" key={i}>
+              <div
+                className="lineitem"
+                key={i}
+                {...menu("Dependency", () => [
+                  { label: "Remove dependency", run: () => unlink(l.from) },
+                ])}
+              >
                 <span>
                   {p.tasks.find((x) => x.id === l.from)?.name}
                   <small>
@@ -237,11 +252,7 @@ export function Inspector({
                 </span>
                 <button
                   aria-label="Remove dependency"
-                  onClick={() =>
-                    change((t) => {
-                      t.links.splice(i, 1);
-                    })
-                  }
+                  onClick={() => unlink(l.from)}
                 >
                   ×
                 </button>

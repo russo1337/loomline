@@ -1,5 +1,16 @@
 import type { Project } from "./model";
+export type Recent = {
+  key: string;
+  name: string;
+  location: string;
+  opened: number;
+};
 interface Bridge {
+  recents: () => Promise<Recent[]>;
+  remember: (name: string) => Promise<void>;
+  forget: (key: string) => Promise<void>;
+  readRecent: (key: string) => Promise<{ text: string; name: string }>;
+
   ready: () => Promise<void>;
   close: () => Promise<void>;
   read: (external: boolean) => Promise<{ text: string; name: string } | null>;

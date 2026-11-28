@@ -1,3 +1,4 @@
+import { useMenu, type TaskActions } from "./contextMenu";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { day, iso, ordered, today, type Project, type Task } from "./model";
 import type { Schedule } from "./schedule";
@@ -12,6 +13,7 @@ export const fmt = (
 const ROW = 43,
   COL = 300;
 type Props = {
+  taskActions: TaskActions;
   p: Project;
   s: Schedule;
   selected: string | null;
@@ -34,6 +36,7 @@ type Props = {
   reveal: string | null;
 };
 export function Timeline({
+  taskActions,
   p,
   s,
   selected,
@@ -55,6 +58,7 @@ export function Timeline({
   critical,
   reveal,
 }: Props) {
+  const menu = useMenu();
   const el = useRef<HTMLDivElement>(null),
     [scroll, setScroll] = useState({
       top: 0,
@@ -216,7 +220,7 @@ export function Timeline({
                 height="100%"
                 fill={
                   [0, 6].includes(new Date((origin + i) * 86400000).getUTCDay())
-                    ? "#f1f3ee"
+                    ? "#f3f1fd"
                     : "transparent"
                 }
                 stroke="#e8ebe5"
@@ -228,7 +232,7 @@ export function Timeline({
                 x1={x(today()) + zoom / 2}
                 x2={x(today()) + zoom / 2}
                 y2="100%"
-                stroke="#be714c"
+                stroke="#e75b29"
                 strokeDasharray="3 4"
               />
             )}
@@ -249,7 +253,7 @@ export function Timeline({
                     key={t.id + n}
                     d={`M${x1} ${y1} h5 V${(y1 + y2) / 2} H${x2 - 6} V${y2} H${x2}`}
                     fill="none"
-                    stroke="#94aaa2"
+                    stroke="#8e8bb3"
                     strokeWidth="1.4"
                   />
                 );
@@ -265,6 +269,10 @@ export function Timeline({
               b = baseline?.spans[t.id];
             return (
               <div
+                {...menu(t.name, () => {
+                  select(t.id);
+                  return taskActions(t.id);
+                })}
                 role="row"
                 aria-level={level + 1}
                 aria-selected={selected === t.id}
@@ -417,7 +425,12 @@ export function Timeline({
                     }
                     onDoubleClick={() => selectedTask(t)}
                     onPointerDown={(e) => {
-                      if (group) return;
+                      if (
+                        group ||
+                        e.button !== 0 ||
+                        (e.ctrlKey && /Mac/.test(navigator.platform))
+                      )
+                        return;
                       select(t.id);
                       pointer.current = {
                         id: t.id,

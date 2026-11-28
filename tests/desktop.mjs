@@ -22,11 +22,52 @@ try {
   app = await launch();
   let page = await app.firstWindow();
   page.on("pageerror", (e) => errors.push(e.message));
+  const library = () =>
+    page
+      .getByRole("navigation")
+      .getByRole("button", { name: "Projects", exact: true })
+      .click();
+  await expect(
+    page.getByRole("heading", { name: "Recent projects" }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Harbor House opening", exact: true })
+    .click();
   await expect(
     page.getByRole("heading", { name: "Harbor House opening" }),
   ).toBeVisible();
   if (process.env.LOOMLINE_SCREENSHOT)
     await page.screenshot({ path: process.env.LOOMLINE_SCREENSHOT });
+  const action = (name) => page.getByRole("menuitem", { name, exact: true });
+  const discovery = page.getByRole("button", {
+    name: "Discovery",
+    exact: true,
+  });
+  await discovery.focus();
+  await page.keyboard.press("Shift+F10");
+  await expect(
+    page.getByRole("menu", { name: "Discovery", exact: true }),
+  ).toBeVisible();
+  await expect(action("Indent")).toBeDisabled();
+  await page.keyboard.press("End");
+  await expect(action("Delete group…")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(discovery).toBeFocused();
+  await discovery.click({ button: "right" });
+  await action("Duplicate group").click();
+  await expect(
+    page.getByRole("button", { name: "Discovery (copy)", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page
+    .getByRole("button", { name: /^Visitor research, / })
+    .click({ button: "right" });
+  await action("Edit dependencies").click();
+  await expect(page.locator(".inspector h2")).toHaveText("Visitor research");
+  await expect(
+    page.getByRole("button", { name: "Add dependency", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Close inspector" }).click();
   const bar = page.getByRole("button", { name: /^Site walkthrough, / });
   const before = await bar.getAttribute("aria-label");
   const successor = page.getByRole("button", { name: /^Visitor research, / });
@@ -95,6 +136,13 @@ try {
     page.getByRole("heading", { name: "Team capacity" }),
   ).toBeVisible();
   await page.getByRole("button", { name: /Alex Morgan/ }).click();
+  await page
+    .getByRole("button", { name: /Alex Morgan/ })
+    .click({ button: "right" });
+  await action("Edit person").click();
+  await expect(
+    page.getByRole("textbox", { name: "Name", exact: true }),
+  ).toBeFocused();
   const capacity = page.getByRole("spinbutton", {
     name: "Capacity (%)",
     exact: true,
@@ -162,6 +210,52 @@ try {
   ).toBeVisible();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Project saved", { exact: true })).toBeVisible();
+  await app.close();
+  app = await launch();
+  page = await app.firstWindow();
+  await expect(page.locator(".file-list li")).toHaveCount(1);
+  await page.locator(".file-row").click({ button: "right" });
+  await action("Open project").click();
+  await expect(page.getByText("Opened Opening.loomline")).toBeVisible();
+  const second = path.join(dir, "Studio.loomline");
+  await writeFile(
+    second,
+    JSON.stringify({ ...data, id: "studio", name: "Studio build" }),
+  );
+  await app.evaluate(({ dialog }, file) => {
+    dialog.showOpenDialog = async () => ({
+      filePaths: [file],
+      canceled: false,
+    });
+  }, second);
+  await page.getByRole("button", { name: "Open", exact: true }).click();
+  await library();
+  await expect(page.locator(".file-row").first()).toContainText("Studio build");
+  await page.locator(".file-row").last().click();
+  await expect(page.getByText("Opened Opening.loomline")).toBeVisible();
+  await page.getByRole("button", { name: "Add task", exact: true }).click();
+  await library();
+  await page.evaluate(() => {
+    window.confirm = () => false;
+  });
+  await page.locator(".file-row").filter({ hasText: "Studio build" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Recent projects" }),
+  ).toBeVisible();
+  if (process.env.LOOMLINE_LIBRARY_SCREENSHOT)
+    await page.screenshot({ path: process.env.LOOMLINE_LIBRARY_SCREENSHOT });
+  await rm(second);
+  await page.locator(".file-row").filter({ hasText: "Studio build" }).click();
+  await expect(page.getByRole("alert")).toContainText("locate");
+  await page.getByRole("button", { name: "Dismiss error" }).click();
+  await page
+    .getByRole("button", { name: "Remove Studio build from recents" })
+    .click();
+  await expect(page.locator(".file-list li")).toHaveCount(1);
+  await page.locator(".continue-project button").click();
+  await expect(
+    page.getByText("Unsaved changes", { exact: true }),
+  ).toBeVisible();
   if (errors.length) throw Error(errors.join("\n"));
   console.log(
     "Desktop editing, undo, baseline, file exchange, recovery and navigation passed.",

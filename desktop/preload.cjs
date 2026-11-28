@@ -2,6 +2,10 @@ const { contextBridge, ipcRenderer } = require("electron");
 const api = {};
 for (const name of [
   "ready",
+  "recents",
+  "remember",
+  "readRecent",
+  "forget",
   "close",
   "read",
   "adopt",

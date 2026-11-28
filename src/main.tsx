@@ -16,6 +16,15 @@ import { Inspector, type Edit } from "./editor";
 import { Timeline, fmt } from "./timeline";
 import { Network, People, Reports, Settings, money } from "./views";
 import { Icon } from "./icons";
+import { Projects } from "./projects";
+import {
+  listRecent,
+  rememberProject,
+  readRecent,
+  forgetRecent,
+} from "./library";
+import type { Recent } from "./io";
+import { MenuProvider, useMenu, type TaskActions } from "./contextMenu";
 import "./style.css";
 
 const worker = new Worker(new URL("./worker.ts", import.meta.url), {
@@ -52,12 +61,28 @@ const views: Record<View, string> = {
   Settings: "settings",
 };
 function App() {
+  const menu = useMenu();
+  const [inspectorTab, setInspectorTab] = useState("Details");
   const [state, setState] = useState<State>(() => {
       const p = example();
       return { p, s: schedule(p) };
     }),
     { p, s } = state,
     live = useRef(state);
+  const [library, setLibrary] = useState(true),
+    [recents, setRecents] = useState<Recent[]>([]),
+    [sample, setSample] = useState(true);
+  const refresh = async () => setRecents(await listRecent());
+  const remember = async (q: Project, name: string, text: string) => {
+    try {
+      await rememberProject(q, name, text);
+      await refresh();
+    } catch {
+      setError(
+        "The project is open, but its recent entry could not be recorded.",
+      );
+    }
+  };
   const [view, setView] = useState<View>("Schedule"),
     [selected, select] = useState<string | null>(null),
     [inspecting, setInspecting] = useState(false),
@@ -109,6 +134,8 @@ function App() {
     });
   };
   const reset = (v: State, dirty: boolean) => {
+    setLibrary(false);
+    setSample(false);
     undo.current = [];
     redo.current = [];
     saved.current = dirty ? null : v.p;
@@ -124,16 +151,21 @@ function App() {
   const safeReplace = () =>
     live.current.p === saved.current ||
     window.confirm("Discard unsaved edits to this project?");
-  const open = async (external: boolean) => {
-    if (!external && !safeReplace()) return;
-    const f = external ? await desktop?.read(true) : await browse();
-    if (!f || (external && !safeReplace())) return;
+  const open = async (external: boolean, recentKey?: string) => {
+    const f = recentKey
+      ? await readRecent(recentKey)
+      : external
+        ? await desktop?.read(true)
+        : await browse();
+    if (!f) return;
     const q = JSON.parse(f.text) as Project;
     const v = { p: q, s: await compute(q) };
+    if (!safeReplace()) return;
     await desktop?.adopt(true);
     if (!desktop) await draft(null);
     reset(v, false);
     setMessage("Opened " + f.name);
+    await remember(q, f.name, f.text);
   };
   const act = (name: string) => {
     if (
@@ -142,6 +174,11 @@ function App() {
     )
       document.activeElement.blur();
     void run(async () => {
+      if (name === "projects") {
+        setLibrary(true);
+        await refresh();
+        return;
+      }
       if (name === "close") {
         if (live.current.p !== saved.current) await persist(live.current);
         await desktop?.close();
@@ -156,6 +193,8 @@ function App() {
         saved.current = v.p;
         await persist(v);
         setMessage("Project saved");
+        setSample(false);
+        await remember(v.p, v.p.name + ".loomline", text);
         return;
       }
       if (name === "open" || name === "external")
@@ -181,6 +220,7 @@ function App() {
         return;
       }
       if (name === "print") {
+        setLibrary(false);
         setView("Reports");
         await new Promise<void>((resolve) =>
           requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
@@ -208,6 +248,7 @@ function App() {
         await desktop.ready();
         await open(true);
       }
+      await refresh();
     });
     return off;
   }, []);
@@ -246,17 +287,19 @@ function App() {
       window.removeEventListener("beforeunload", before);
     };
   }, [modified]);
-  const add = () => {
+  const add = (anchor = selected, child = false) => {
     const t = makeTask(
       "New task",
-      selected && s[selected] ? s[selected].start : today(),
+      anchor && s[anchor] ? s[anchor].start : today(),
     );
-    const sibling = p.tasks.find((t) => t.id === selected);
-    t.parent = sibling?.parent ?? null;
+    const sibling = p.tasks.find((t) => t.id === anchor);
+    t.parent = child ? anchor : (sibling?.parent ?? null);
     edit((q) => {
-      const i = q.tasks.findIndex((x) => x.id === selected);
+      const i = q.tasks.findIndex((x) => x.id === anchor);
       q.tasks.splice(i < 0 ? q.tasks.length : i + 1, 0, t);
     });
+    setView("Schedule");
+    setCollapsed(new Set());
     setQuery("");
     setFocus(t.id);
     select(t.id);
@@ -272,6 +315,7 @@ function App() {
     });
   const current = p.tasks.find((t) => t.id === selected);
   const jump = (id: string) => {
+    setInspectorTab("Details");
     setReveal(id);
     setView("Schedule");
     select(id);
@@ -313,29 +357,178 @@ function App() {
       leaves.reduce((a, t) => a + t.progress * (work ? t.days : 1), 0) /
         (work || leaves.length || 1),
     );
-  const remove = () => {
+  const remove = (target = current) => {
     if (
-      !current ||
-      !confirm("Delete “" + current.name + "” and its child tasks?")
+      !target ||
+      !confirm("Delete “" + target.name + "” and its child tasks?")
     )
       return;
     edit((q) => {
-      const ids = descendants(q, current.id);
+      const ids = descendants(q, target.id);
       q.tasks = q.tasks.filter((t) => !ids.has(t.id));
       for (const t of q.tasks)
         t.links = t.links.filter((l) => !ids.has(l.from));
     });
     select(null);
   };
+  const captureBaseline = () => {
+    const id = uid();
+    edit((q) => {
+      q.baselines.push({
+        id,
+        name: "Baseline " + (q.baselines.length + 1),
+        spans: Object.fromEntries(
+          Object.entries(live.current.s).map(([k, v]) => [
+            k,
+            { start: v.start, finish: v.finish },
+          ]),
+        ),
+      });
+    });
+    setBase(id);
+  };
+  const taskActions: TaskActions = (id) => {
+    const task = p.tasks.find((t) => t.id === id)!;
+    const group = groups.has(id);
+    const canGroup = (id: string) =>
+      !p.tasks.some((t) => t.links.some((l) => l.from === id)) &&
+      !p.tasks.find((t) => t.id === id)!.links.length;
+    const siblings = p.tasks.filter((t) => t.parent === task.parent),
+      position = siblings.findIndex((t) => t.id === id),
+      previous = siblings[position - 1],
+      next = siblings[position + 1];
+    const swapWith = (neighbor: string) =>
+      edit((q) => {
+        const a = q.tasks.findIndex((t) => t.id === id),
+          b = q.tasks.findIndex((t) => t.id === neighbor);
+        [q.tasks[a], q.tasks[b]] = [q.tasks[b], q.tasks[a]];
+      });
+    const inspect = (tab: string) => {
+      jump(id);
+      setInspectorTab(tab);
+    };
+    return [
+      { label: "Task details", run: () => inspect("Details") },
+      {
+        label: "Rename task",
+        run: () => {
+          jump(id);
+          setFocus(id);
+        },
+      },
+      ...(!group
+        ? [
+            { label: "Edit dependencies", run: () => inspect("Links") },
+            { label: "Assign people", run: () => inspect("People") },
+            {
+              label:
+                task.progress === 100 ? "Mark incomplete" : "Mark complete",
+              run: () =>
+                edit((q) => {
+                  q.tasks.find((t) => t.id === id)!.progress =
+                    task.progress === 100 ? 0 : 100;
+                }),
+            },
+            {
+              label: task.days
+                ? "Convert to milestone"
+                : "Convert to one-day task",
+              run: () =>
+                edit((q) => {
+                  q.tasks.find((t) => t.id === id)!.days = task.days ? 0 : 1;
+                }),
+            },
+          ]
+        : []),
+      null,
+      {
+        label: group ? "Duplicate group" : "Duplicate task",
+        run: () =>
+          edit((q) => {
+            const ids = descendants(q, id),
+              copies = q.tasks
+                .filter((t) => ids.has(t.id))
+                .map((t) => structuredClone(t));
+            const newIds = new Map(copies.map((t) => [t.id, uid()]));
+            for (const t of copies) {
+              if (t.id === id) t.name += " (copy)";
+              t.id = newIds.get(t.id)!;
+              if (t.parent) t.parent = newIds.get(t.parent) ?? t.parent;
+              for (const l of t.links) l.from = newIds.get(l.from) ?? l.from;
+            }
+            q.tasks.splice(
+              q.tasks.findIndex((t) => t.id === id) + 1,
+              0,
+              ...copies,
+            );
+          }),
+      },
+      { label: "Add sibling task", run: () => add(id) },
+      {
+        label: "Add subtask",
+        disabled: !canGroup(id),
+        run: () => add(id, true),
+      },
+      {
+        label: "Move up",
+        disabled: !previous,
+        run: () => swapWith(previous.id),
+      },
+      { label: "Move down", disabled: !next, run: () => swapWith(next.id) },
+      {
+        label: "Indent",
+        disabled: !previous || !canGroup(previous.id),
+        run: () => indent(id, false),
+      },
+      { label: "Outdent", disabled: !task.parent, run: () => indent(id, true) },
+      ...(group
+        ? [
+            {
+              label: collapsed.has(id) ? "Expand group" : "Collapse group",
+              run: () => {
+                setView("Schedule");
+                setCollapsed((old) => {
+                  const value = new Set(old);
+                  if (!value.delete(id)) value.add(id);
+                  return value;
+                });
+              },
+            },
+          ]
+        : []),
+      null,
+      {
+        label: group ? "Delete group…" : "Delete task…",
+        danger: true,
+        run: () => remove(task),
+      },
+    ];
+  };
+  const projectMenu = () => [
+    {
+      label: "Project settings",
+      run: () => {
+        setLibrary(false);
+        setView("Settings");
+      },
+    },
+    { label: "Save", run: () => act("save") },
+    { label: "Save as…", run: () => act("saveAs") },
+    { label: "Print report…", run: () => act("print") },
+    null,
+    { label: "Recent projects", run: () => act("projects") },
+    { label: "Open file…", run: () => act("open") },
+    { label: "New project", run: () => act("new") },
+  ];
   return (
     <div className="app">
       <aside className="sidebar">
         <div className="brand">
           <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
-            <rect width="32" height="32" rx="9" fill="#d4ecae" />
+            <rect width="32" height="32" rx="9" fill="#ffcb24" />
             <path
               d="M7 20 16 8m-5 16L23 8m-6 16 8-11"
-              stroke="#244335"
+              stroke="#192980"
               strokeWidth="3"
               strokeLinecap="round"
             />
@@ -343,13 +536,24 @@ function App() {
           Loomline
         </div>
         <nav>
+          <button
+            className="library-nav"
+            aria-current={library ? "page" : undefined}
+            onClick={() => act("projects")}
+          >
+            <Icon name="open" />
+            Projects
+          </button>
           {(Object.keys(views) as View[])
             .filter((x) => x !== "Settings")
             .map((x) => (
               <button
                 key={x}
-                aria-current={view === x ? "page" : undefined}
-                onClick={() => setView(x)}
+                aria-current={!library && view === x ? "page" : undefined}
+                onClick={() => {
+                  setLibrary(false);
+                  setView(x);
+                }}
               >
                 <Icon name={views[x]} />
                 {x}
@@ -357,7 +561,12 @@ function App() {
             ))}
         </nav>
         <div className="sidefoot">
-          <button onClick={() => setView("Settings")}>
+          <button
+            onClick={() => {
+              setLibrary(false);
+              setView("Settings");
+            }}
+          >
             <Icon name="settings" /> Project settings
           </button>
           <div className="local">
@@ -366,254 +575,317 @@ function App() {
         </div>
       </aside>
       <main>
-        <header>
-          <div className="breadcrumb">
-            <Icon name="file" /> Projects <span>/</span> <b>{p.name}</b>
-          </div>
-          <div className="actions">
-            <button
-              aria-label="New project"
-              title="New project"
-              onClick={() => act("new")}
-            >
-              <Icon name="plus" />
-            </button>
-            <button title="Open project" onClick={() => act("open")}>
-              <Icon name="open" /> Open
-            </button>
-            <button title="Save project" onClick={() => act("save")}>
-              <Icon name="save" /> Save
-            </button>
-          </div>
-        </header>
-        <section className="hero">
-          <h1>{p.name}</h1>
-          <div className="meta">
-            <span>
-              <Icon name="clock" />
-              {bounds.length
-                ? fmt(start) +
-                  " – " +
-                  fmt(end, { month: "short", day: "numeric", year: "numeric" })
-                : "Unscheduled"}
-            </span>
-            <i />{" "}
-            <span>
-              <Icon name="people" />
-              {p.resources.length} people
-            </span>
-            <i />
-            <span>{leaves.length} tasks</span>
-          </div>
-        </section>
-        <div className="metrics">
-          <div>
-            <small>Project progress</small>
-            <strong>
-              {progress}%{" "}
-              <i className="meter">
-                <i style={{ width: progress + "%" }} />
-              </i>
-            </strong>
-          </div>
-          <div>
-            <small>Completed tasks</small>
-            <strong>
-              {leaves.filter((t) => t.progress === 100).length}{" "}
-              <em>/ {leaves.length}</em>
-            </strong>
-          </div>
-          <div>
-            <small>Milestones</small>
-            <strong>{leaves.filter((t) => !t.days).length}</strong>
-          </div>
-          <div>
-            <small>Planned cost</small>
-            <strong>
-              {money(
-                roots.reduce((a, t) => a + s[t.id].cost, 0),
-                p,
-              )}
-            </strong>
-          </div>
-        </div>
-        {view === "Schedule" ? (
+        {library ? (
+          <Projects
+            entries={recents}
+            current={p.name}
+            example={sample && !modified}
+            resume={() => setLibrary(false)}
+            create={() => act("new")}
+            open={() => act("open")}
+            choose={(key) => void run(() => open(false, key))}
+            forget={(key) =>
+              void run(async () => {
+                await forgetRecent(key);
+                await refresh();
+              })
+            }
+          />
+        ) : (
           <>
-            <div className="toolbar">
-              <h2>Schedule</h2>
+            <header>
+              <div className="breadcrumb">
+                <button onClick={() => act("projects")}>Projects</button>{" "}
+                <span>/</span> <b>{p.name}</b>
+              </div>
               <div className="actions">
-                <label className="search">
-                  <Icon name="search" />
-                  <input
-                    aria-label="Find task"
-                    placeholder="Find task"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                  />
-                </label>
                 <button
-                  className="icon"
-                  aria-label="Undo"
-                  disabled={!undo.current.length}
-                  onClick={() => act("undo")}
+                  aria-label="New project"
+                  title="New project"
+                  onClick={() => act("new")}
                 >
-                  <Icon name="undo" />
+                  <Icon name="plus" />
                 </button>
-                <button
-                  className="icon"
-                  aria-label="Redo"
-                  disabled={!redo.current.length}
-                  onClick={() => act("redo")}
-                >
-                  <Icon name="redo" />
+                <button title="Open project" onClick={() => act("open")}>
+                  <Icon name="open" /> Open
                 </button>
-                <select
-                  aria-label="Timeline scale"
-                  value={zoom}
-                  onChange={(e) => setZoom(Number(e.target.value))}
-                >
-                  <option value={28}>Days</option>
-                  <option value={16}>Compact</option>
-                  <option value={44}>Expanded</option>
-                </select>
-                <button
-                  className="icon"
-                  title="Task inspector"
-                  aria-label="Toggle task inspector"
-                  onClick={() => {
-                    if (!selected && p.tasks[0]) select(p.tasks[0].id);
-                    setInspecting(!inspecting);
-                  }}
-                >
-                  <Icon name="panel" />
-                </button>
-                <button className="primary" onClick={add}>
-                  <Icon name="plus" /> Add task
+                <button title="Save project" onClick={() => act("save")}>
+                  <Icon name="save" /> Save
                 </button>
               </div>
+            </header>
+            <section
+              className="hero"
+              tabIndex={0}
+              {...menu(p.name, projectMenu)}
+            >
+              <h1>{p.name}</h1>
+              <div className="meta">
+                <span>
+                  <Icon name="clock" />
+                  {bounds.length
+                    ? fmt(start) +
+                      " – " +
+                      fmt(end, {
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                      })
+                    : "Unscheduled"}
+                </span>
+                <i />{" "}
+                <span>
+                  <Icon name="people" />
+                  {p.resources.length} people
+                </span>
+                <i />
+                <span>{leaves.length} tasks</span>
+              </div>
+            </section>
+            <div className="metrics">
+              <div>
+                <small>Project progress</small>
+                <strong>
+                  {progress}%{" "}
+                  <i className="meter">
+                    <i style={{ width: progress + "%" }} />
+                  </i>
+                </strong>
+              </div>
+              <div>
+                <small>Completed tasks</small>
+                <strong>
+                  {leaves.filter((t) => t.progress === 100).length}{" "}
+                  <em>/ {leaves.length}</em>
+                </strong>
+              </div>
+              <div>
+                <small>Milestones</small>
+                <strong>{leaves.filter((t) => !t.days).length}</strong>
+              </div>
+              <div>
+                <small>Planned cost</small>
+                <strong>
+                  {money(
+                    roots.reduce((a, t) => a + s[t.id].cost, 0),
+                    p,
+                  )}
+                </strong>
+              </div>
             </div>
-            <div className="workspace">
-              <Timeline
+            {view === "Schedule" ? (
+              <>
+                <div className="toolbar">
+                  <h2>Schedule</h2>
+                  <div className="actions">
+                    <label className="search">
+                      <Icon name="search" />
+                      <input
+                        aria-label="Find task"
+                        placeholder="Find task"
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                      />
+                    </label>
+                    <button
+                      className="icon"
+                      aria-label="Undo"
+                      disabled={!undo.current.length}
+                      onClick={() => act("undo")}
+                    >
+                      <Icon name="undo" />
+                    </button>
+                    <button
+                      className="icon"
+                      aria-label="Redo"
+                      disabled={!redo.current.length}
+                      onClick={() => act("redo")}
+                    >
+                      <Icon name="redo" />
+                    </button>
+                    <select
+                      aria-label="Timeline scale"
+                      value={zoom}
+                      onChange={(e) => setZoom(Number(e.target.value))}
+                    >
+                      <option value={28}>Days</option>
+                      <option value={16}>Compact</option>
+                      <option value={44}>Expanded</option>
+                    </select>
+                    <button
+                      className="icon"
+                      title="Task inspector"
+                      aria-label="Toggle task inspector"
+                      onClick={() => {
+                        if (!selected && p.tasks[0]) select(p.tasks[0].id);
+                        setInspecting(!inspecting);
+                      }}
+                    >
+                      <Icon name="panel" />
+                    </button>
+                    <button className="primary" onClick={() => add()}>
+                      <Icon name="plus" /> Add task
+                    </button>
+                  </div>
+                </div>
+                <div className="workspace">
+                  <div
+                    className="schedule-pane"
+                    tabIndex={0}
+                    {...menu("Schedule", () => [
+                      { label: "Add task", run: () => add(null) },
+                      {
+                        label: critical
+                          ? "Hide critical path"
+                          : "Show critical path",
+                        run: () => setCritical(!critical),
+                      },
+                      { label: "Capture baseline", run: captureBaseline },
+                      null,
+                      {
+                        label: "Undo",
+                        disabled: !undo.current.length,
+                        run: () => act("undo"),
+                      },
+                      {
+                        label: "Redo",
+                        disabled: !redo.current.length,
+                        run: () => act("redo"),
+                      },
+                    ])}
+                  >
+                    <Timeline
+                      p={p}
+                      s={preview ?? s}
+                      selected={selected}
+                      select={select}
+                      inspect={() => setInspecting(true)}
+                      collapsed={collapsed}
+                      toggle={(id) =>
+                        setCollapsed((v) => {
+                          const a = new Set(v);
+                          if (!a.delete(id)) a.add(id);
+                          return a;
+                        })
+                      }
+                      query={query}
+                      zoom={zoom}
+                      base={base}
+                      rename={(id, v) =>
+                        edit((q) => {
+                          q.tasks.find((t) => t.id === id)!.name = v;
+                        })
+                      }
+                      taskActions={taskActions}
+                      add={add}
+                      indent={indent}
+                      drag={drag}
+                      cancel={() => {
+                        previewId.current++;
+                        setPreview(null);
+                      }}
+                      focusId={focus}
+                      consumeFocus={() => setFocus(null)}
+                      origin={day(start) - 2}
+                      critical={critical}
+                      reveal={reveal}
+                    />
+                  </div>
+                  {current && inspecting && (
+                    <Inspector
+                      key={current.id}
+                      p={p}
+                      t={current}
+                      s={preview ?? s}
+                      edit={edit}
+                      close={() => setInspecting(false)}
+                      remove={() => remove()}
+                      tab={inspectorTab}
+                      setTab={setInspectorTab}
+                    />
+                  )}
+                </div>
+                <div className="chartfoot">
+                  <span>
+                    <i className="key planned" /> Planned
+                  </span>
+                  <span>
+                    <i className="key started" /> In progress
+                  </span>
+                  <span>
+                    <i className="key complete" /> Complete
+                  </span>
+                  <label className="critical-toggle">
+                    <input
+                      type="checkbox"
+                      checked={critical}
+                      onChange={(e) => setCritical(e.target.checked)}
+                    />{" "}
+                    Critical path
+                  </label>
+                  <select
+                    aria-label="Baseline"
+                    value={base}
+                    onChange={(e) => {
+                      if (e.target.value === "new") {
+                        captureBaseline();
+                      } else setBase(e.target.value);
+                    }}
+                  >
+                    <option value="">Baseline off</option>
+                    {p.baselines.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                    <option value="new">Capture baseline…</option>
+                  </select>
+                </div>
+              </>
+            ) : view === "Workload" ? (
+              <People
+                taskActions={taskActions}
                 p={p}
-                s={preview ?? s}
-                selected={selected}
-                select={select}
-                inspect={() => setInspecting(true)}
-                collapsed={collapsed}
-                toggle={(id) =>
-                  setCollapsed((v) => {
-                    const a = new Set(v);
-                    if (!a.delete(id)) a.add(id);
-                    return a;
-                  })
-                }
-                query={query}
-                zoom={zoom}
-                base={base}
-                rename={(id, v) =>
-                  edit((q) => {
-                    q.tasks.find((t) => t.id === id)!.name = v;
-                  })
-                }
-                add={add}
-                indent={indent}
-                drag={drag}
-                cancel={() => {
-                  previewId.current++;
-                  setPreview(null);
-                }}
-                focusId={focus}
-                consumeFocus={() => setFocus(null)}
-                origin={day(start) - 2}
-                critical={critical}
-                reveal={reveal}
+                s={s}
+                edit={edit}
+                jump={jump}
               />
-              {current && inspecting && (
-                <Inspector
-                  key={current.id}
-                  p={p}
-                  t={current}
-                  s={preview ?? s}
-                  edit={edit}
-                  close={() => setInspecting(false)}
-                  remove={remove}
-                />
-              )}
-            </div>
-            <div className="chartfoot">
+            ) : view === "Dependencies" ? (
+              <Network
+                edit={edit}
+                taskActions={taskActions}
+                p={p}
+                s={s}
+                jump={jump}
+              />
+            ) : view === "Reports" ? (
+              <Reports
+                taskActions={taskActions}
+                p={p}
+                s={s}
+                onError={setError}
+                print={() => act("print")}
+              />
+            ) : (
+              <Settings p={p} edit={edit} />
+            )}
+            <footer>
               <span>
-                <i className="key planned" /> Planned
+                <i className={"statusdot " + (modified ? "dirty" : "")} />
+                {modified ? "Unsaved changes" : message || "Ready"}
               </span>
               <span>
-                <i className="key started" /> In progress
+                {view === "Schedule" && preview && selected && preview[selected]
+                  ? fmt(preview[selected].start) +
+                    " – " +
+                    fmt(preview[selected].finish) +
+                    " · " +
+                    preview[selected].reason
+                  : view}
               </span>
-              <span>
-                <i className="key complete" /> Complete
-              </span>
-              <label className="critical-toggle">
-                <input
-                  type="checkbox"
-                  checked={critical}
-                  onChange={(e) => setCritical(e.target.checked)}
-                />{" "}
-                Critical path
-              </label>
-              <select
-                aria-label="Baseline"
-                value={base}
-                onChange={(e) => {
-                  if (e.target.value === "new") {
-                    const id = uid();
-                    edit((q) => {
-                      q.baselines.push({
-                        id,
-                        name: "Baseline " + (q.baselines.length + 1),
-                        spans: Object.fromEntries(
-                          Object.entries(live.current.s).map(([k, v]) => [
-                            k,
-                            { start: v.start, finish: v.finish },
-                          ]),
-                        ),
-                      });
-                    });
-                    setBase(id);
-                  } else setBase(e.target.value);
-                }}
-              >
-                <option value="">Baseline off</option>
-                {p.baselines.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-                <option value="new">Capture baseline…</option>
-              </select>
-            </div>
+            </footer>
           </>
-        ) : view === "Workload" ? (
-          <People p={p} s={s} edit={edit} jump={jump} />
-        ) : view === "Dependencies" ? (
-          <Network p={p} s={s} jump={jump} />
-        ) : view === "Reports" ? (
-          <Reports p={p} s={s} onError={setError} print={() => act("print")} />
-        ) : (
-          <Settings p={p} edit={edit} />
         )}
-        <footer>
-          <span>
-            <i className={"statusdot " + (modified ? "dirty" : "")} />
-            {modified ? "Unsaved changes" : message || "Ready"}
-          </span>
-          <span>
-            {view === "Schedule" && preview && selected && preview[selected]
-              ? fmt(preview[selected].start) +
-                " – " +
-                fmt(preview[selected].finish) +
-                " · " +
-                preview[selected].reason
-              : view}
-          </span>
-        </footer>
       </main>
       {error && (
         <div role="alert" className="error">
@@ -626,4 +898,8 @@ function App() {
     </div>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  <MenuProvider>
+    <App />
+  </MenuProvider>,
+);
