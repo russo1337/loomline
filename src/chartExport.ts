@@ -18,7 +18,7 @@ export async function exportChart(p: Project, s: Schedule) {
     const labelWidth = 370,
       plot = 1190,
       scale = plot / (last - first + 1);
-    ctx.fillStyle = "#fafbf8";
+    ctx.fillStyle = "#fffaf1";
     ctx.fillRect(0, 0, c.width, c.height);
     ctx.fillStyle = "#243c30";
     ctx.font = "600 30px system-ui";
@@ -44,12 +44,12 @@ export async function exportChart(p: Project, s: Schedule) {
       const x = labelWidth + (day(r.start) - first) * scale,
         w = Math.max(4, (day(r.finish) - day(r.start) + 1) * scale);
       ctx.fillStyle = parents.has(t.id)
-        ? "#344f3e"
+        ? "#363274"
         : r.progress === 100
-          ? "#638970"
+          ? "#008a70"
           : r.progress
-            ? "#9fbd90"
-            : "#afc5c9";
+            ? "#ff9047"
+            : "#536cf0";
       if (!t.days && !parents.has(t.id)) {
         ctx.save();
         ctx.translate(x + 4, y + 18);

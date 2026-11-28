@@ -8,7 +8,7 @@ Use Node.js 24 LTS and npm. From the repository root, run `npm ci` followed by `
 
 ## Plan an opening
 
-The first window contains an editable example, *Harbor House opening*. Use **File → New Project** to start with an empty document. Give the project a name, choose working days, and add closure dates in **Project settings**.
+Projects opens on launch and lists the files you recently opened or saved, newest first. Select a row to reopen the file, or select *Harbor House opening* to explore the example. Choose **Projects** in the sidebar to return to the list while keeping your edits. Removing a recent entry only clears it from the list. The browser preview reopens locally stored copies. Use **File → New Project** to start with an empty document. Give the project a name, choose working days, and add closure dates in **Project settings**.
 
 1. In **Schedule**, choose **Add task**, type a name, and press Enter to finish editing. With a task name focused, press Enter to insert a sibling, F2 to rename, or Alt+Right/Left to indent or outdent. Arrow keys move through visible tasks.
 2. Select a row and open the task inspector beside the scale control. Edit the earliest start, duration, progress, notes, cost, and custom fields. A duration of zero creates a milestone. Groups summarize their children.

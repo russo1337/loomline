@@ -1,0 +1,106 @@
+import { Icon } from "./icons";
+import { desktop, type Recent } from "./io";
+type Props = {
+  entries: Recent[];
+  current: string;
+  example: boolean;
+  resume: () => void;
+  open: () => void;
+  create: () => void;
+  choose: (key: string) => void;
+  forget: (key: string) => void;
+};
+export function Projects({
+  entries,
+  current,
+  example,
+  resume,
+  open,
+  create,
+  choose,
+  forget,
+}: Props) {
+  return (
+    <section className="project-library">
+      <div className="library-cover">
+        <div>
+          <h1>Projects</h1>
+          <div className="library-actions">
+            <button onClick={create}>
+              <Icon name="plus" />
+              New project
+            </button>
+            <button onClick={open}>
+              <Icon name="open" />
+              Open file
+            </button>
+          </div>
+        </div>
+        <div className="folio-art" aria-hidden="true">
+          <i />
+          <i />
+          <i>
+            <b />
+            <b />
+            <b />
+          </i>
+        </div>
+      </div>
+      <div className="library-content">
+        <div className="shelf-title">
+          <h2>Recent projects</h2>
+          <span>Last opened</span>
+        </div>
+        {entries.length ? (
+          <ul className="file-list">
+            {entries.map((entry) => (
+              <li key={entry.key}>
+                <button className="file-row" onClick={() => choose(entry.key)}>
+                  <span className="file-symbol">
+                    <Icon name="file" size={23} />
+                  </span>
+                  <span className="file-description">
+                    <b>{entry.name}</b>
+                    <small title={entry.location}>{entry.location}</small>
+                  </span>
+                  <time dateTime={new Date(entry.opened).toISOString()}>
+                    {new Intl.DateTimeFormat(undefined, {
+                      month: "short",
+                      day: "numeric",
+                      hour: "numeric",
+                      minute: "2-digit",
+                    }).format(entry.opened)}
+                  </time>
+                </button>
+                <button
+                  className="forget"
+                  title="Remove from recents"
+                  aria-label={"Remove " + entry.name + " from recents"}
+                  onClick={() => forget(entry.key)}
+                >
+                  <Icon name="close" size={14} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="library-empty">
+            Projects you open or save will appear here.
+          </p>
+        )}
+        {!desktop && entries.length > 0 && (
+          <small>Recent projects open the copy stored in this browser.</small>
+        )}
+        <div className="continue-project">
+          <Icon name="schedule" />
+          <div>
+            <small>{example ? "Example project" : "Current project"}</small>
+            <button onClick={resume}>
+              {current} <Icon name="right" size={15} />
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

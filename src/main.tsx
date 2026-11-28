@@ -16,6 +16,14 @@ import { Inspector, type Edit } from "./editor";
 import { Timeline, fmt } from "./timeline";
 import { Network, People, Reports, Settings, money } from "./views";
 import { Icon } from "./icons";
+import { Projects } from "./projects";
+import {
+  listRecent,
+  rememberProject,
+  readRecent,
+  forgetRecent,
+} from "./library";
+import type { Recent } from "./io";
 import "./style.css";
 
 const worker = new Worker(new URL("./worker.ts", import.meta.url), {
@@ -58,6 +66,20 @@ function App() {
     }),
     { p, s } = state,
     live = useRef(state);
+  const [library, setLibrary] = useState(true),
+    [recents, setRecents] = useState<Recent[]>([]),
+    [sample, setSample] = useState(true);
+  const refresh = async () => setRecents(await listRecent());
+  const remember = async (q: Project, name: string, text: string) => {
+    try {
+      await rememberProject(q, name, text);
+      await refresh();
+    } catch {
+      setError(
+        "The project is open, but its recent entry could not be recorded.",
+      );
+    }
+  };
   const [view, setView] = useState<View>("Schedule"),
     [selected, select] = useState<string | null>(null),
     [inspecting, setInspecting] = useState(false),
@@ -109,6 +131,8 @@ function App() {
     });
   };
   const reset = (v: State, dirty: boolean) => {
+    setLibrary(false);
+    setSample(false);
     undo.current = [];
     redo.current = [];
     saved.current = dirty ? null : v.p;
@@ -124,16 +148,21 @@ function App() {
   const safeReplace = () =>
     live.current.p === saved.current ||
     window.confirm("Discard unsaved edits to this project?");
-  const open = async (external: boolean) => {
-    if (!external && !safeReplace()) return;
-    const f = external ? await desktop?.read(true) : await browse();
-    if (!f || (external && !safeReplace())) return;
+  const open = async (external: boolean, recentKey?: string) => {
+    const f = recentKey
+      ? await readRecent(recentKey)
+      : external
+        ? await desktop?.read(true)
+        : await browse();
+    if (!f) return;
     const q = JSON.parse(f.text) as Project;
     const v = { p: q, s: await compute(q) };
+    if (!safeReplace()) return;
     await desktop?.adopt(true);
     if (!desktop) await draft(null);
     reset(v, false);
     setMessage("Opened " + f.name);
+    await remember(q, f.name, f.text);
   };
   const act = (name: string) => {
     if (
@@ -142,6 +171,11 @@ function App() {
     )
       document.activeElement.blur();
     void run(async () => {
+      if (name === "projects") {
+        setLibrary(true);
+        await refresh();
+        return;
+      }
       if (name === "close") {
         if (live.current.p !== saved.current) await persist(live.current);
         await desktop?.close();
@@ -156,6 +190,8 @@ function App() {
         saved.current = v.p;
         await persist(v);
         setMessage("Project saved");
+        setSample(false);
+        await remember(v.p, v.p.name + ".loomline", text);
         return;
       }
       if (name === "open" || name === "external")
@@ -181,6 +217,7 @@ function App() {
         return;
       }
       if (name === "print") {
+        setLibrary(false);
         setView("Reports");
         await new Promise<void>((resolve) =>
           requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
@@ -208,6 +245,7 @@ function App() {
         await desktop.ready();
         await open(true);
       }
+      await refresh();
     });
     return off;
   }, []);
@@ -332,10 +370,10 @@ function App() {
       <aside className="sidebar">
         <div className="brand">
           <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
-            <rect width="32" height="32" rx="9" fill="#d4ecae" />
+            <rect width="32" height="32" rx="9" fill="#ffcb24" />
             <path
               d="M7 20 16 8m-5 16L23 8m-6 16 8-11"
-              stroke="#244335"
+              stroke="#192980"
               strokeWidth="3"
               strokeLinecap="round"
             />
@@ -343,13 +381,24 @@ function App() {
           Loomline
         </div>
         <nav>
+          <button
+            className="library-nav"
+            aria-current={library ? "page" : undefined}
+            onClick={() => act("projects")}
+          >
+            <Icon name="open" />
+            Projects
+          </button>
           {(Object.keys(views) as View[])
             .filter((x) => x !== "Settings")
             .map((x) => (
               <button
                 key={x}
-                aria-current={view === x ? "page" : undefined}
-                onClick={() => setView(x)}
+                aria-current={!library && view === x ? "page" : undefined}
+                onClick={() => {
+                  setLibrary(false);
+                  setView(x);
+                }}
               >
                 <Icon name={views[x]} />
                 {x}
@@ -357,7 +406,12 @@ function App() {
             ))}
         </nav>
         <div className="sidefoot">
-          <button onClick={() => setView("Settings")}>
+          <button
+            onClick={() => {
+              setLibrary(false);
+              setView("Settings");
+            }}
+          >
             <Icon name="settings" /> Project settings
           </button>
           <div className="local">
@@ -366,254 +420,284 @@ function App() {
         </div>
       </aside>
       <main>
-        <header>
-          <div className="breadcrumb">
-            <Icon name="file" /> Projects <span>/</span> <b>{p.name}</b>
-          </div>
-          <div className="actions">
-            <button
-              aria-label="New project"
-              title="New project"
-              onClick={() => act("new")}
-            >
-              <Icon name="plus" />
-            </button>
-            <button title="Open project" onClick={() => act("open")}>
-              <Icon name="open" /> Open
-            </button>
-            <button title="Save project" onClick={() => act("save")}>
-              <Icon name="save" /> Save
-            </button>
-          </div>
-        </header>
-        <section className="hero">
-          <h1>{p.name}</h1>
-          <div className="meta">
-            <span>
-              <Icon name="clock" />
-              {bounds.length
-                ? fmt(start) +
-                  " – " +
-                  fmt(end, { month: "short", day: "numeric", year: "numeric" })
-                : "Unscheduled"}
-            </span>
-            <i />{" "}
-            <span>
-              <Icon name="people" />
-              {p.resources.length} people
-            </span>
-            <i />
-            <span>{leaves.length} tasks</span>
-          </div>
-        </section>
-        <div className="metrics">
-          <div>
-            <small>Project progress</small>
-            <strong>
-              {progress}%{" "}
-              <i className="meter">
-                <i style={{ width: progress + "%" }} />
-              </i>
-            </strong>
-          </div>
-          <div>
-            <small>Completed tasks</small>
-            <strong>
-              {leaves.filter((t) => t.progress === 100).length}{" "}
-              <em>/ {leaves.length}</em>
-            </strong>
-          </div>
-          <div>
-            <small>Milestones</small>
-            <strong>{leaves.filter((t) => !t.days).length}</strong>
-          </div>
-          <div>
-            <small>Planned cost</small>
-            <strong>
-              {money(
-                roots.reduce((a, t) => a + s[t.id].cost, 0),
-                p,
-              )}
-            </strong>
-          </div>
-        </div>
-        {view === "Schedule" ? (
+        {library ? (
+          <Projects
+            entries={recents}
+            current={p.name}
+            example={sample && !modified}
+            resume={() => setLibrary(false)}
+            create={() => act("new")}
+            open={() => act("open")}
+            choose={(key) => void run(() => open(false, key))}
+            forget={(key) =>
+              void run(async () => {
+                await forgetRecent(key);
+                await refresh();
+              })
+            }
+          />
+        ) : (
           <>
-            <div className="toolbar">
-              <h2>Schedule</h2>
+            <header>
+              <div className="breadcrumb">
+                <button onClick={() => act("projects")}>Projects</button>{" "}
+                <span>/</span> <b>{p.name}</b>
+              </div>
               <div className="actions">
-                <label className="search">
-                  <Icon name="search" />
-                  <input
-                    aria-label="Find task"
-                    placeholder="Find task"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                  />
-                </label>
                 <button
-                  className="icon"
-                  aria-label="Undo"
-                  disabled={!undo.current.length}
-                  onClick={() => act("undo")}
+                  aria-label="New project"
+                  title="New project"
+                  onClick={() => act("new")}
                 >
-                  <Icon name="undo" />
+                  <Icon name="plus" />
                 </button>
-                <button
-                  className="icon"
-                  aria-label="Redo"
-                  disabled={!redo.current.length}
-                  onClick={() => act("redo")}
-                >
-                  <Icon name="redo" />
+                <button title="Open project" onClick={() => act("open")}>
+                  <Icon name="open" /> Open
                 </button>
-                <select
-                  aria-label="Timeline scale"
-                  value={zoom}
-                  onChange={(e) => setZoom(Number(e.target.value))}
-                >
-                  <option value={28}>Days</option>
-                  <option value={16}>Compact</option>
-                  <option value={44}>Expanded</option>
-                </select>
-                <button
-                  className="icon"
-                  title="Task inspector"
-                  aria-label="Toggle task inspector"
-                  onClick={() => {
-                    if (!selected && p.tasks[0]) select(p.tasks[0].id);
-                    setInspecting(!inspecting);
-                  }}
-                >
-                  <Icon name="panel" />
-                </button>
-                <button className="primary" onClick={add}>
-                  <Icon name="plus" /> Add task
+                <button title="Save project" onClick={() => act("save")}>
+                  <Icon name="save" /> Save
                 </button>
               </div>
+            </header>
+            <section className="hero">
+              <h1>{p.name}</h1>
+              <div className="meta">
+                <span>
+                  <Icon name="clock" />
+                  {bounds.length
+                    ? fmt(start) +
+                      " – " +
+                      fmt(end, {
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                      })
+                    : "Unscheduled"}
+                </span>
+                <i />{" "}
+                <span>
+                  <Icon name="people" />
+                  {p.resources.length} people
+                </span>
+                <i />
+                <span>{leaves.length} tasks</span>
+              </div>
+            </section>
+            <div className="metrics">
+              <div>
+                <small>Project progress</small>
+                <strong>
+                  {progress}%{" "}
+                  <i className="meter">
+                    <i style={{ width: progress + "%" }} />
+                  </i>
+                </strong>
+              </div>
+              <div>
+                <small>Completed tasks</small>
+                <strong>
+                  {leaves.filter((t) => t.progress === 100).length}{" "}
+                  <em>/ {leaves.length}</em>
+                </strong>
+              </div>
+              <div>
+                <small>Milestones</small>
+                <strong>{leaves.filter((t) => !t.days).length}</strong>
+              </div>
+              <div>
+                <small>Planned cost</small>
+                <strong>
+                  {money(
+                    roots.reduce((a, t) => a + s[t.id].cost, 0),
+                    p,
+                  )}
+                </strong>
+              </div>
             </div>
-            <div className="workspace">
-              <Timeline
+            {view === "Schedule" ? (
+              <>
+                <div className="toolbar">
+                  <h2>Schedule</h2>
+                  <div className="actions">
+                    <label className="search">
+                      <Icon name="search" />
+                      <input
+                        aria-label="Find task"
+                        placeholder="Find task"
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                      />
+                    </label>
+                    <button
+                      className="icon"
+                      aria-label="Undo"
+                      disabled={!undo.current.length}
+                      onClick={() => act("undo")}
+                    >
+                      <Icon name="undo" />
+                    </button>
+                    <button
+                      className="icon"
+                      aria-label="Redo"
+                      disabled={!redo.current.length}
+                      onClick={() => act("redo")}
+                    >
+                      <Icon name="redo" />
+                    </button>
+                    <select
+                      aria-label="Timeline scale"
+                      value={zoom}
+                      onChange={(e) => setZoom(Number(e.target.value))}
+                    >
+                      <option value={28}>Days</option>
+                      <option value={16}>Compact</option>
+                      <option value={44}>Expanded</option>
+                    </select>
+                    <button
+                      className="icon"
+                      title="Task inspector"
+                      aria-label="Toggle task inspector"
+                      onClick={() => {
+                        if (!selected && p.tasks[0]) select(p.tasks[0].id);
+                        setInspecting(!inspecting);
+                      }}
+                    >
+                      <Icon name="panel" />
+                    </button>
+                    <button className="primary" onClick={add}>
+                      <Icon name="plus" /> Add task
+                    </button>
+                  </div>
+                </div>
+                <div className="workspace">
+                  <Timeline
+                    p={p}
+                    s={preview ?? s}
+                    selected={selected}
+                    select={select}
+                    inspect={() => setInspecting(true)}
+                    collapsed={collapsed}
+                    toggle={(id) =>
+                      setCollapsed((v) => {
+                        const a = new Set(v);
+                        if (!a.delete(id)) a.add(id);
+                        return a;
+                      })
+                    }
+                    query={query}
+                    zoom={zoom}
+                    base={base}
+                    rename={(id, v) =>
+                      edit((q) => {
+                        q.tasks.find((t) => t.id === id)!.name = v;
+                      })
+                    }
+                    add={add}
+                    indent={indent}
+                    drag={drag}
+                    cancel={() => {
+                      previewId.current++;
+                      setPreview(null);
+                    }}
+                    focusId={focus}
+                    consumeFocus={() => setFocus(null)}
+                    origin={day(start) - 2}
+                    critical={critical}
+                    reveal={reveal}
+                  />
+                  {current && inspecting && (
+                    <Inspector
+                      key={current.id}
+                      p={p}
+                      t={current}
+                      s={preview ?? s}
+                      edit={edit}
+                      close={() => setInspecting(false)}
+                      remove={remove}
+                    />
+                  )}
+                </div>
+                <div className="chartfoot">
+                  <span>
+                    <i className="key planned" /> Planned
+                  </span>
+                  <span>
+                    <i className="key started" /> In progress
+                  </span>
+                  <span>
+                    <i className="key complete" /> Complete
+                  </span>
+                  <label className="critical-toggle">
+                    <input
+                      type="checkbox"
+                      checked={critical}
+                      onChange={(e) => setCritical(e.target.checked)}
+                    />{" "}
+                    Critical path
+                  </label>
+                  <select
+                    aria-label="Baseline"
+                    value={base}
+                    onChange={(e) => {
+                      if (e.target.value === "new") {
+                        const id = uid();
+                        edit((q) => {
+                          q.baselines.push({
+                            id,
+                            name: "Baseline " + (q.baselines.length + 1),
+                            spans: Object.fromEntries(
+                              Object.entries(live.current.s).map(([k, v]) => [
+                                k,
+                                { start: v.start, finish: v.finish },
+                              ]),
+                            ),
+                          });
+                        });
+                        setBase(id);
+                      } else setBase(e.target.value);
+                    }}
+                  >
+                    <option value="">Baseline off</option>
+                    {p.baselines.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                    <option value="new">Capture baseline…</option>
+                  </select>
+                </div>
+              </>
+            ) : view === "Workload" ? (
+              <People p={p} s={s} edit={edit} jump={jump} />
+            ) : view === "Dependencies" ? (
+              <Network p={p} s={s} jump={jump} />
+            ) : view === "Reports" ? (
+              <Reports
                 p={p}
-                s={preview ?? s}
-                selected={selected}
-                select={select}
-                inspect={() => setInspecting(true)}
-                collapsed={collapsed}
-                toggle={(id) =>
-                  setCollapsed((v) => {
-                    const a = new Set(v);
-                    if (!a.delete(id)) a.add(id);
-                    return a;
-                  })
-                }
-                query={query}
-                zoom={zoom}
-                base={base}
-                rename={(id, v) =>
-                  edit((q) => {
-                    q.tasks.find((t) => t.id === id)!.name = v;
-                  })
-                }
-                add={add}
-                indent={indent}
-                drag={drag}
-                cancel={() => {
-                  previewId.current++;
-                  setPreview(null);
-                }}
-                focusId={focus}
-                consumeFocus={() => setFocus(null)}
-                origin={day(start) - 2}
-                critical={critical}
-                reveal={reveal}
+                s={s}
+                onError={setError}
+                print={() => act("print")}
               />
-              {current && inspecting && (
-                <Inspector
-                  key={current.id}
-                  p={p}
-                  t={current}
-                  s={preview ?? s}
-                  edit={edit}
-                  close={() => setInspecting(false)}
-                  remove={remove}
-                />
-              )}
-            </div>
-            <div className="chartfoot">
+            ) : (
+              <Settings p={p} edit={edit} />
+            )}
+            <footer>
               <span>
-                <i className="key planned" /> Planned
+                <i className={"statusdot " + (modified ? "dirty" : "")} />
+                {modified ? "Unsaved changes" : message || "Ready"}
               </span>
               <span>
-                <i className="key started" /> In progress
+                {view === "Schedule" && preview && selected && preview[selected]
+                  ? fmt(preview[selected].start) +
+                    " – " +
+                    fmt(preview[selected].finish) +
+                    " · " +
+                    preview[selected].reason
+                  : view}
               </span>
-              <span>
-                <i className="key complete" /> Complete
-              </span>
-              <label className="critical-toggle">
-                <input
-                  type="checkbox"
-                  checked={critical}
-                  onChange={(e) => setCritical(e.target.checked)}
-                />{" "}
-                Critical path
-              </label>
-              <select
-                aria-label="Baseline"
-                value={base}
-                onChange={(e) => {
-                  if (e.target.value === "new") {
-                    const id = uid();
-                    edit((q) => {
-                      q.baselines.push({
-                        id,
-                        name: "Baseline " + (q.baselines.length + 1),
-                        spans: Object.fromEntries(
-                          Object.entries(live.current.s).map(([k, v]) => [
-                            k,
-                            { start: v.start, finish: v.finish },
-                          ]),
-                        ),
-                      });
-                    });
-                    setBase(id);
-                  } else setBase(e.target.value);
-                }}
-              >
-                <option value="">Baseline off</option>
-                {p.baselines.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-                <option value="new">Capture baseline…</option>
-              </select>
-            </div>
+            </footer>
           </>
-        ) : view === "Workload" ? (
-          <People p={p} s={s} edit={edit} jump={jump} />
-        ) : view === "Dependencies" ? (
-          <Network p={p} s={s} jump={jump} />
-        ) : view === "Reports" ? (
-          <Reports p={p} s={s} onError={setError} print={() => act("print")} />
-        ) : (
-          <Settings p={p} edit={edit} />
         )}
-        <footer>
-          <span>
-            <i className={"statusdot " + (modified ? "dirty" : "")} />
-            {modified ? "Unsaved changes" : message || "Ready"}
-          </span>
-          <span>
-            {view === "Schedule" && preview && selected && preview[selected]
-              ? fmt(preview[selected].start) +
-                " – " +
-                fmt(preview[selected].finish) +
-                " · " +
-                preview[selected].reason
-              : view}
-          </span>
-        </footer>
       </main>
       {error && (
         <div role="alert" className="error">

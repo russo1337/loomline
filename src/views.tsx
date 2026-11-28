@@ -204,7 +204,7 @@ export function Network({
               markerHeight="6"
               orient="auto"
             >
-              <path d="M0 0L10 5 0 10" fill="#779382" />
+              <path d="M0 0L10 5 0 10" fill="#6263bd" />
             </marker>
           </defs>
           {tasks.flatMap((t) =>
@@ -216,7 +216,7 @@ export function Network({
                   key={t.id + i}
                   d={`M${a.x + 178} ${a.y + 33} H${a.x + 195} V${b.y + 33} H${b.x}`}
                   fill="none"
-                  stroke="#779382"
+                  stroke="#6263bd"
                   markerEnd="url(#arrow)"
                 />
               );

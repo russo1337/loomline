@@ -31,6 +31,7 @@ function menu() {
       {
         label: "File",
         submenu: [
+          item("Projects", "projects", "CmdOrCtrl+Shift+O"),
           item("New Project", "new", "CmdOrCtrl+N"),
           item("Open…", "open", "CmdOrCtrl+O"),
           item("Save", "save", "CmdOrCtrl+S"),
@@ -69,7 +70,7 @@ async function launch() {
     icon: path.join(__dirname, "../assets/loomline.png"),
     minWidth: 820,
     minHeight: 590,
-    backgroundColor: "#f8f9f6",
+    backgroundColor: "#fffaf2",
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -143,6 +144,55 @@ handle("read", async (external) => {
   return { text, name: path.basename(name) };
 });
 let candidate = null;
+const recentFile = () =>
+  path.join(app.getPath("userData"), "recent-projects.json");
+async function recentProjects() {
+  try {
+    return JSON.parse(await fs.readFile(recentFile(), "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  }
+}
+handle("recents", recentProjects);
+handle("remember", async (name) => {
+  if (!file) return;
+  const location = file;
+  await queued(async () => {
+    const entries = await recentProjects();
+    const entry = { key: location, name, location, opened: Date.now() };
+    await atomicWrite(
+      recentFile(),
+      JSON.stringify(
+        [entry, ...entries.filter((e) => e.key !== location)].slice(0, 24),
+      ),
+    );
+  });
+});
+handle("readRecent", async (key) => {
+  const entry = (await recentProjects()).find((e) => e.key === key);
+  if (!entry) throw Error("This project is no longer in Recents.");
+  try {
+    const text = await fs.readFile(entry.location, "utf8");
+    candidate = entry.location;
+    return { text, name: path.basename(candidate) };
+  } catch (error) {
+    if (error.code === "ENOENT")
+      throw Error(
+        "This file has moved or was deleted. Use Open file to locate it.",
+      );
+    throw error;
+  }
+});
+handle("forget", (key) =>
+  queued(async () => {
+    const entries = await recentProjects();
+    await atomicWrite(
+      recentFile(),
+      JSON.stringify(entries.filter((e) => e.key !== key)),
+    );
+  }),
+);
 handle("adopt", async (opened) => {
   file = opened ? candidate : null;
   candidate = null;
