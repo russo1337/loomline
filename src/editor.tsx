@@ -1,6 +1,12 @@
 import { useMenu } from "./contextMenu";
 import { useState } from "react";
-import { descendants, type Project, type Task, type Relation } from "./model";
+import {
+  groupForChildren,
+  descendants,
+  type Project,
+  type Task,
+  type Relation,
+} from "./model";
 import type { Schedule } from "./schedule";
 import { Icon } from "./icons";
 export type Edit = (fn: (p: Project) => void) => void;
@@ -65,9 +71,9 @@ export function Inspector({
     [lag, setLag] = useState(0);
   const change = (fn: (task: Task) => void) =>
     edit((q) => fn(q.tasks.find((x) => x.id === t.id)!));
-  const unlink = (id: string) =>
+  const unlink = (index: number) =>
     change((t) => {
-      t.links = t.links.filter((l) => l.from !== id);
+      t.links.splice(index, 1);
     });
   const parents = new Set(p.tasks.map((x) => x.parent)),
     group = parents.has(t.id),
@@ -107,11 +113,14 @@ export function Inspector({
             Group
             <select
               value={t.parent ?? ""}
-              onChange={(e) =>
-                change((t) => {
-                  t.parent = e.target.value || null;
-                })
-              }
+              onChange={(e) => {
+                const parent = e.target.value;
+                edit((q) => {
+                  q.tasks.find((x) => x.id === t.id)!.parent = parent
+                    ? groupForChildren(q, parent)
+                    : null;
+                });
+              }}
             >
               <option value="">Project root</option>
               {p.tasks
@@ -241,7 +250,7 @@ export function Inspector({
                 className="lineitem"
                 key={i}
                 {...menu("Dependency", () => [
-                  { label: "Remove dependency", run: () => unlink(l.from) },
+                  { label: "Remove dependency", run: () => unlink(i) },
                 ])}
               >
                 <span>
@@ -252,7 +261,7 @@ export function Inspector({
                 </span>
                 <button
                   aria-label="Remove dependency"
-                  onClick={() => unlink(l.from)}
+                  onClick={() => unlink(i)}
                 >
                   ×
                 </button>

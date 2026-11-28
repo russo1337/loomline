@@ -121,6 +121,19 @@ export function example(): Project {
 }
 export const children = (p: Project, id: string) =>
   p.tasks.filter((t) => t.parent === id);
+// A group rolls up its children. Keep the original task as a leaf so its
+// assignments, dependencies and baseline references keep their original ID.
+export function groupForChildren(p: Project, taskId: string): string {
+  if (p.tasks.some((t) => t.parent === taskId)) return taskId;
+  const index = p.tasks.findIndex((t) => t.id === taskId);
+  if (index < 0) throw Error("The target task no longer exists.");
+  const task = p.tasks[index];
+  const group = makeTask(task.name + " (group)", task.start);
+  group.parent = task.parent;
+  task.parent = group.id;
+  p.tasks.splice(index, 0, group);
+  return group.id;
+}
 export function descendants(p: Project, id: string): Set<string> {
   const set = new Set([id]);
   for (const t of ordered(p)) if (t.parent && set.has(t.parent)) set.add(t.id);

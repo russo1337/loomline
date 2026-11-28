@@ -6,6 +6,7 @@ import {
   emptyProject,
   example,
   makeTask,
+  groupForChildren,
   today,
   uid,
   type Project,
@@ -293,8 +294,11 @@ function App() {
       anchor && s[anchor] ? s[anchor].start : today(),
     );
     const sibling = p.tasks.find((t) => t.id === anchor);
-    t.parent = child ? anchor : (sibling?.parent ?? null);
     edit((q) => {
+      t.parent =
+        child && anchor
+          ? groupForChildren(q, anchor)
+          : (sibling?.parent ?? null);
       const i = q.tasks.findIndex((x) => x.id === anchor);
       q.tasks.splice(i < 0 ? q.tasks.length : i + 1, 0, t);
     });
@@ -311,7 +315,8 @@ function App() {
         i = siblings.findIndex((x) => x.id === id);
       if (out && t.parent)
         t.parent = q.tasks.find((x) => x.id === t.parent)!.parent;
-      else if (!out && i > 0) t.parent = siblings[i - 1].id;
+      else if (!out && i > 0)
+        t.parent = groupForChildren(q, siblings[i - 1].id);
     });
   const current = p.tasks.find((t) => t.id === selected);
   const jump = (id: string) => {
@@ -390,9 +395,6 @@ function App() {
   const taskActions: TaskActions = (id) => {
     const task = p.tasks.find((t) => t.id === id)!;
     const group = groups.has(id);
-    const canGroup = (id: string) =>
-      !p.tasks.some((t) => t.links.some((l) => l.from === id)) &&
-      !p.tasks.find((t) => t.id === id)!.links.length;
     const siblings = p.tasks.filter((t) => t.parent === task.parent),
       position = siblings.findIndex((t) => t.id === id),
       previous = siblings[position - 1],
@@ -466,7 +468,6 @@ function App() {
       { label: "Add sibling task", run: () => add(id) },
       {
         label: "Add subtask",
-        disabled: !canGroup(id),
         run: () => add(id, true),
       },
       {
@@ -477,7 +478,7 @@ function App() {
       { label: "Move down", disabled: !next, run: () => swapWith(next.id) },
       {
         label: "Indent",
-        disabled: !previous || !canGroup(previous.id),
+        disabled: !previous,
         run: () => indent(id, false),
       },
       { label: "Outdent", disabled: !task.parent, run: () => indent(id, true) },

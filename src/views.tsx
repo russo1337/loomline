@@ -279,15 +279,29 @@ export function Network({
               <path d="M0 0L10 5 0 10" fill="#6263bd" />
             </marker>
           </defs>
-          {tasks.flatMap((t) =>
-            t.links.map((l, i) => {
+          {tasks.flatMap((t) => {
+            const counts = new Map<string, number>(),
+              seen = new Map<string, number>();
+            for (const link of t.links)
+              counts.set(link.from, (counts.get(link.from) ?? 0) + 1);
+            return t.links.map((l, i) => {
               const a = pos.get(l.from)!,
                 b = pos.get(t.id)!;
-              const d = `M${a.x + 178} ${a.y + 33} H${a.x + 195} V${b.y + 33} H${b.x}`;
+              const ordinal = seen.get(l.from) ?? 0,
+                count = counts.get(l.from)!;
+              seen.set(l.from, ordinal + 1);
+              const offset =
+                (ordinal - (count - 1) / 2) * Math.min(16, 40 / count);
+              const d = `M${a.x + 178} ${a.y + 33 + offset} H${a.x + 195} V${b.y + 33 + offset} H${b.x}`;
               const label =
                 (p.tasks.find((x) => x.id === l.from)?.name ?? "Predecessor") +
                 " → " +
-                t.name;
+                t.name +
+                " (" +
+                l.type +
+                ", lag " +
+                l.lag +
+                ")";
               return (
                 <g
                   key={t.id + i}
@@ -302,9 +316,7 @@ export function Network({
                       run: () =>
                         edit((q) => {
                           const task = q.tasks.find((x) => x.id === t.id)!;
-                          task.links = task.links.filter(
-                            (x) => x.from !== l.from,
-                          );
+                          task.links.splice(i, 1);
                         }),
                     },
                   ])}
@@ -323,8 +335,8 @@ export function Network({
                   />
                 </g>
               );
-            }),
-          )}
+            });
+          })}
         </svg>
         {tasks.map((t) => {
           const { x, y } = pos.get(t.id)!;
