@@ -357,7 +357,7 @@ export function Timeline({
                         }
                         if (e.key === "Enter") {
                           e.preventDefault();
-                          add();
+                          add(t.id);
                         }
                         if (
                           e.altKey &&
