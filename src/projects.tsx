@@ -1,6 +1,8 @@
 import { useMenu } from "./contextMenu";
 import { Icon } from "./icons";
 import { desktop, type Recent } from "./io";
+import weave from "../assets/project-weave.svg";
+
 type Props = {
   entries: Recent[];
   current: string;
@@ -34,6 +36,7 @@ export function Projects({
     >
       <div className="library-cover">
         <div>
+          <div className="eyebrow">Local workspace</div>
           <h1>Projects</h1>
           <div className="library-actions">
             <button onClick={create}>
@@ -46,14 +49,8 @@ export function Projects({
             </button>
           </div>
         </div>
-        <div className="folio-art" aria-hidden="true">
-          <i />
-          <i />
-          <i>
-            <b />
-            <b />
-            <b />
-          </i>
+        <div className="weave-panel" aria-hidden="true">
+          <img src={weave} alt="" />
         </div>
       </div>
       <div className="library-content">

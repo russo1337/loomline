@@ -1,0 +1,15 @@
+<svg fill="none" viewBox="0 0 160 96" xmlns="http://www.w3.org/2000/svg">
+<line stroke="#2c3641" stroke-dasharray="3 3" stroke-width="2" x1="36" x2="36" y1="4" y2="92"></line>
+<line stroke="#2c3641" stroke-dasharray="3 3" stroke-width="2" x1="80" x2="80" y1="4" y2="92"></line>
+<line stroke="#2c3641" stroke-dasharray="3 3" stroke-width="2" x1="124" x2="124" y1="4" y2="92"></line>
+<rect fill="#00e5ff" fill-opacity="0.9" height="10" rx="2" width="76" x="18" y="14"></rect>
+<rect height="10" rx="2" stroke="#c3f5ff" stroke-width="1" width="76" x="18" y="14"></rect>
+<polygon fill="#00e5ff" points="102,19 108,13 114,19 108,25"></polygon>
+<rect fill="#0566d9" fill-opacity="0.85" height="10" rx="2" width="82" x="48" y="34"></rect>
+<rect fill="#3b494c" height="10" rx="2" width="64" x="28" y="54"></rect>
+<rect fill="#adc6ff" height="10" rx="2" width="38" x="28" y="54"></rect>
+<rect fill="#e4c4ff" fill-opacity="0.25" height="10" rx="2" width="72" x="74" y="74"></rect>
+<rect height="10" rx="2" stroke="#ddb7ff" stroke-dasharray="4 2" stroke-width="1.2" width="72" x="74" y="74"></rect>
+<path d="M 94 24 L 94 34 L 110 34" fill="none" stroke="#00e5ff" stroke-linejoin="round" stroke-width="1.5"></path>
+<circle cx="110" cy="34" fill="#c3f5ff" r="2.5"></circle>
+</svg>

@@ -70,7 +70,7 @@ async function launch() {
     icon: path.join(__dirname, "../assets/loomline.png"),
     minWidth: 820,
     minHeight: 590,
-    backgroundColor: "#fffaf2",
+    backgroundColor: "#0a141e",
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,

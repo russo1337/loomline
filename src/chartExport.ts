@@ -18,12 +18,12 @@ export async function exportChart(p: Project, s: Schedule) {
     const labelWidth = 370,
       plot = 1190,
       scale = plot / (last - first + 1);
-    ctx.fillStyle = "#fffaf1";
+    ctx.fillStyle = "#0a141e";
     ctx.fillRect(0, 0, c.width, c.height);
-    ctx.fillStyle = "#243c30";
-    ctx.font = "600 30px system-ui";
+    ctx.fillStyle = "#d9e3f2";
+    ctx.font = "600 30px Geist, sans-serif";
     ctx.fillText(p.name, 24, 39);
-    ctx.font = "15px system-ui";
+    ctx.font = "15px Geist, sans-serif";
     ctx.fillText(
       "Schedule  ·  " +
         dates.reduce((a, b) => (a.start < b.start ? a : b)).start +
@@ -36,21 +36,22 @@ export async function exportChart(p: Project, s: Schedule) {
     slice.forEach((t, i) => {
       const y = 89 + i * 36,
         r = s[t.id];
-      ctx.fillStyle = i % 2 ? "#f2f5ef" : "#ffffff";
+      ctx.fillStyle = i % 2 ? "#121c27" : "#17202b";
       ctx.fillRect(0, y, c.width, 36);
-      ctx.fillStyle = "#273a2f";
-      ctx.font = (parents.has(t.id) ? "600 " : "") + "15px system-ui";
+      ctx.fillStyle = "#d9e3f2";
+      ctx.font = (parents.has(t.id) ? "600 " : "") + "15px Geist, sans-serif";
       ctx.fillText(t.name, t.parent ? 42 : 24, y + 24, labelWidth - 55);
       const x = labelWidth + (day(r.start) - first) * scale,
         w = Math.max(4, (day(r.finish) - day(r.start) + 1) * scale);
       ctx.fillStyle = parents.has(t.id)
-        ? "#363274"
+        ? "#c3f5ff"
         : r.progress === 100
-          ? "#008a70"
+          ? "#00e5ff"
           : r.progress
-            ? "#ff9047"
-            : "#536cf0";
+            ? "#77a6ff"
+            : "#91a2b6";
       if (!t.days && !parents.has(t.id)) {
+        ctx.fillStyle = "#ddb7ff";
         ctx.save();
         ctx.translate(x + 4, y + 18);
         ctx.rotate(Math.PI / 4);

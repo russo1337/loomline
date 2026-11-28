@@ -1,5 +1,5 @@
 import { useMenu, type TaskActions } from "./contextMenu";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { day, iso, ordered, uid, type Project } from "./model";
 import { workload, type Schedule } from "./schedule";
 import { Field, type Edit } from "./editor";
@@ -256,111 +256,150 @@ export function Network({
     count.set(col, row + 1);
     pos.set(t.id, { x: 24 + col * 218, y: 24 + row * 110 });
   }
+  const viewport = useRef<HTMLDivElement>(null);
+  const [zoom, setZoom] = useState(1);
+  const width = Math.max(280, ...Array.from(pos.values(), (v) => v.x + 215));
+  const height = Math.max(160, ...Array.from(pos.values(), (v) => v.y + 112));
+  const fit = () => {
+    const el = viewport.current;
+    if (el)
+      setZoom(Math.min(1, el.clientWidth / width, el.clientHeight / height));
+  };
   return (
-    <div className="network">
-      <div
-        style={{
-          position: "relative",
-          width: Math.max(280, ...Array.from(pos.values(), (v) => v.x + 215)),
-          height: Math.max(220, ...Array.from(pos.values(), (v) => v.y + 112)),
-        }}
-      >
-        <svg width="100%" height="100%" style={{ position: "absolute" }}>
-          <defs>
-            <marker
-              id="arrow"
-              viewBox="0 0 10 10"
-              refX="9"
-              refY="5"
-              markerWidth="6"
-              markerHeight="6"
-              orient="auto"
-            >
-              <path d="M0 0L10 5 0 10" fill="#6263bd" />
-            </marker>
-          </defs>
-          {tasks.flatMap((t) => {
-            const counts = new Map<string, number>(),
-              seen = new Map<string, number>();
-            for (const link of t.links)
-              counts.set(link.from, (counts.get(link.from) ?? 0) + 1);
-            return t.links.map((l, i) => {
-              const a = pos.get(l.from)!,
-                b = pos.get(t.id)!;
-              const ordinal = seen.get(l.from) ?? 0,
-                count = counts.get(l.from)!;
-              seen.set(l.from, ordinal + 1);
-              const offset =
-                (ordinal - (count - 1) / 2) * Math.min(16, 40 / count);
-              const d = `M${a.x + 178} ${a.y + 33 + offset} H${a.x + 195} V${b.y + 33 + offset} H${b.x}`;
-              const label =
-                (p.tasks.find((x) => x.id === l.from)?.name ?? "Predecessor") +
-                " → " +
-                t.name +
-                " (" +
-                l.type +
-                ", lag " +
-                l.lag +
-                ")";
-              return (
-                <g
-                  key={t.id + i}
-                  tabIndex={0}
-                  aria-label={label}
-                  {...menu(label, () => [
-                    { label: "Show predecessor", run: () => jump(l.from) },
-                    { label: "Show successor", run: () => jump(t.id) },
-                    null,
-                    {
-                      label: "Remove dependency",
-                      run: () =>
-                        edit((q) => {
-                          const task = q.tasks.find((x) => x.id === t.id)!;
-                          task.links.splice(i, 1);
-                        }),
-                    },
-                  ])}
-                >
-                  <path
-                    d={d}
-                    fill="none"
-                    stroke="transparent"
-                    strokeWidth="12"
-                  />
-                  <path
-                    d={d}
-                    fill="none"
-                    stroke="#6263bd"
-                    markerEnd="url(#arrow)"
-                  />
-                </g>
-              );
-            });
-          })}
-        </svg>
-        {tasks.map((t) => {
-          const { x, y } = pos.get(t.id)!;
-          return (
-            <button
-              className="node"
-              {...menu(t.name, () => taskActions(t.id))}
-              style={{ left: x, top: y }}
-              key={t.id}
-              onClick={() => jump(t.id)}
-            >
-              <b>{t.name}</b>
-              <small>
-                {fmt(s[t.id].start)} ·{" "}
-                {t.days ? t.days + " working days" : "Milestone"}
-              </small>
-            </button>
-          );
-        })}
-        {!tasks.length && (
-          <p className="empty">Add tasks to see their relationships.</p>
-        )}
+    <section className="network-view">
+      <div className="network-legend">
+        <span>Complete</span>
+        <span>In progress</span>
+        <span>Planned</span>
+        <div className="actions">
+          <button onClick={() => setZoom(1)} title="Reset network zoom">
+            {Math.round(zoom * 100)}%
+          </button>
+          <button onClick={fit}>Fit flow</button>
+        </div>
       </div>
-    </div>
+      <div className="network" ref={viewport}>
+        <div
+          style={{
+            position: "relative",
+            width,
+            height,
+            zoom,
+          }}
+        >
+          <svg width="100%" height="100%" style={{ position: "absolute" }}>
+            <defs>
+              <marker
+                id="arrow"
+                viewBox="0 0 10 10"
+                refX="9"
+                refY="5"
+                markerWidth="6"
+                markerHeight="6"
+                orient="auto"
+              >
+                <path d="M0 0L10 5 0 10" fill="var(--wire)" />
+              </marker>
+            </defs>
+            {tasks.flatMap((t) => {
+              const counts = new Map<string, number>(),
+                seen = new Map<string, number>();
+              for (const link of t.links)
+                counts.set(link.from, (counts.get(link.from) ?? 0) + 1);
+              return t.links.map((l, i) => {
+                const a = pos.get(l.from)!,
+                  b = pos.get(t.id)!;
+                const ordinal = seen.get(l.from) ?? 0,
+                  count = counts.get(l.from)!;
+                seen.set(l.from, ordinal + 1);
+                const offset =
+                  (ordinal - (count - 1) / 2) * Math.min(16, 40 / count);
+                const d = `M${a.x + 178} ${a.y + 33 + offset} H${a.x + 195} V${b.y + 33 + offset} H${b.x}`;
+                const label =
+                  (p.tasks.find((x) => x.id === l.from)?.name ??
+                    "Predecessor") +
+                  " → " +
+                  t.name +
+                  " (" +
+                  l.type +
+                  ", lag " +
+                  l.lag +
+                  ")";
+                return (
+                  <g
+                    key={t.id + i}
+                    tabIndex={0}
+                    aria-label={label}
+                    {...menu(label, () => [
+                      { label: "Show predecessor", run: () => jump(l.from) },
+                      { label: "Show successor", run: () => jump(t.id) },
+                      null,
+                      {
+                        label: "Remove dependency",
+                        run: () =>
+                          edit((q) => {
+                            const task = q.tasks.find((x) => x.id === t.id)!;
+                            task.links.splice(i, 1);
+                          }),
+                      },
+                    ])}
+                  >
+                    <path
+                      d={d}
+                      fill="none"
+                      stroke="transparent"
+                      strokeWidth="12"
+                    />
+                    <path
+                      d={d}
+                      fill="none"
+                      stroke="var(--wire)"
+                      markerEnd="url(#arrow)"
+                    />
+                  </g>
+                );
+              });
+            })}
+          </svg>
+          {tasks.map((t, index) => {
+            const { x, y } = pos.get(t.id)!;
+            return (
+              <button
+                className={
+                  "node " +
+                  (t.progress === 100
+                    ? "done"
+                    : t.progress
+                      ? "active"
+                      : "planned")
+                }
+                {...menu(t.name, () => taskActions(t.id))}
+                style={{ left: x, top: y }}
+                key={t.id}
+                onClick={() => jump(t.id)}
+              >
+                <span className="node-state">
+                  Step {String(index + 1).padStart(2, "0")} ·{" "}
+                  {t.progress === 100
+                    ? "Done"
+                    : t.progress
+                      ? "In progress"
+                      : "Planned"}
+                </span>
+                <b>{t.name}</b>
+                <small>
+                  {fmt(s[t.id].start)} ·{" "}
+                  {t.days ? t.days + " working days" : "Milestone"}
+                </small>
+              </button>
+            );
+          })}
+          {!tasks.length && (
+            <p className="empty">Add tasks to see their relationships.</p>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }
 const esc = (s: string) =>
@@ -400,6 +439,10 @@ export function Reports({
     s[t.id].progress + "%",
     s[t.id].cost.toFixed(2),
   ]);
+  const groups = new Set(tasks.map((t) => t.parent));
+  const depths = new Map<string, number>();
+  for (const t of tasks)
+    depths.set(t.id, t.parent ? (depths.get(t.parent) ?? 0) + 1 : 0);
   const csv = () =>
     download(
       [headers, ...rows]
@@ -489,7 +532,9 @@ export function Reports({
       {...menu("Report", reportActions)}
     >
       <div className="spread">
-        <h2>Project report</h2>
+        <h2>
+          <Icon name="report" /> Project report
+        </h2>
         <div className="actions">
           <button onClick={png}>Chart PNG</button>
           <button onClick={csv}>CSV</button>
@@ -520,7 +565,35 @@ export function Reports({
               ])}
             >
               {r.map((v, j) => (
-                <td key={j}>{v}</td>
+                <td key={j}>
+                  {j === 0 ? (
+                    <span
+                      className="report-name"
+                      style={{
+                        paddingLeft: (depths.get(tasks[i].id) ?? 0) * 14,
+                      }}
+                    >
+                      <Icon
+                        name={
+                          groups.has(tasks[i].id)
+                            ? "open"
+                            : tasks[i].days
+                              ? "list"
+                              : "flag"
+                        }
+                        size={13}
+                      />{" "}
+                      {v}
+                    </span>
+                  ) : j === 3 ? (
+                    <span className="report-progress">
+                      <progress value={s[tasks[i].id].progress} max={100} />
+                      {v}
+                    </span>
+                  ) : (
+                    v
+                  )}
+                </td>
               ))}
             </tr>
           ))}
@@ -532,70 +605,78 @@ export function Reports({
 export function Settings({ p, edit }: { p: Project; edit: Edit }) {
   return (
     <div className="viewbody settings">
-      <h2>Project settings</h2>
-      <Field
-        label="Project name"
-        value={p.name}
-        change={(v) =>
-          edit((q) => {
-            q.name = v.trim() || "Untitled project";
-          })
-        }
-      />
-      <Field
-        label="Currency (three-letter code)"
-        value={p.currency}
-        change={(v) =>
-          edit((q) => {
-            q.currency = v.toUpperCase();
-          })
-        }
-      />
-      <h3>Working calendar</h3>
-      <div className="daypicker">
-        {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d, i) => (
-          <button
-            key={d}
-            aria-pressed={p.calendar.weekdays.includes(i)}
-            onClick={() =>
-              edit((q) => {
-                const a = q.calendar.weekdays;
-                q.calendar.weekdays = a.includes(i)
-                  ? a.filter((x) => x !== i)
-                  : [...a, i];
-              })
-            }
-          >
-            {d}
-          </button>
-        ))}
-      </div>
-      <Field
-        label="Hours per working day"
-        type="number"
-        value={p.calendar.hours}
-        min={0.01}
-        max={24}
-        change={(v) =>
-          edit((q) => {
-            q.calendar.hours = Number(v);
-          })
-        }
-      />
-      <label className="field">
-        Non-working dates
-        <input
-          type="date"
-          onChange={(e) => {
-            const v = e.target.value;
-            if (v && !p.calendar.holidays.includes(v))
-              edit((q) => {
-                q.calendar.holidays.push(v);
-              });
-            e.target.value = "";
-          }}
+      <h2>
+        <Icon name="settings" /> Project settings
+      </h2>
+      <div className="settings-grid">
+        <Field
+          label="Project name"
+          value={p.name}
+          change={(v) =>
+            edit((q) => {
+              q.name = v.trim() || "Untitled project";
+            })
+          }
         />
-      </label>
+        <Field
+          label="Currency (three-letter code)"
+          value={p.currency}
+          change={(v) =>
+            edit((q) => {
+              q.currency = v.toUpperCase();
+            })
+          }
+        />
+      </div>
+      <section className="calendar-panel">
+        <h3>Working calendar</h3>
+        <div className="daypicker">
+          {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d, i) => (
+            <button
+              key={d}
+              aria-pressed={p.calendar.weekdays.includes(i)}
+              onClick={() =>
+                edit((q) => {
+                  const a = q.calendar.weekdays;
+                  q.calendar.weekdays = a.includes(i)
+                    ? a.filter((x) => x !== i)
+                    : [...a, i];
+                })
+              }
+            >
+              {d}
+            </button>
+          ))}
+        </div>
+      </section>
+      <div className="settings-grid">
+        <Field
+          label="Hours per working day"
+          type="number"
+          value={p.calendar.hours}
+          min={0.01}
+          max={24}
+          change={(v) =>
+            edit((q) => {
+              q.calendar.hours = Number(v);
+            })
+          }
+        />
+        <label className="field">
+          Non-working dates
+          <input
+            type="date"
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v && !p.calendar.holidays.includes(v))
+                edit((q) => {
+                  q.calendar.holidays.push(v);
+                });
+              e.target.value = "";
+            }}
+          />
+        </label>
+      </div>
       {p.calendar.holidays.map((d) => (
         <button
           key={d}

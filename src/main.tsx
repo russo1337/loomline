@@ -26,6 +26,7 @@ import {
 } from "./library";
 import type { Recent } from "./io";
 import { MenuProvider, useMenu, type TaskActions } from "./contextMenu";
+import mark from "../assets/mark.svg";
 import "./style.css";
 
 const worker = new Worker(new URL("./worker.ts", import.meta.url), {
@@ -551,16 +552,11 @@ function App() {
     <div className="app">
       <aside className="sidebar">
         <div className="brand">
-          <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
-            <rect width="32" height="32" rx="9" fill="#ffcb24" />
-            <path
-              d="M7 20 16 8m-5 16L23 8m-6 16 8-11"
-              stroke="#192980"
-              strokeWidth="3"
-              strokeLinecap="round"
-            />
-          </svg>
-          Loomline
+          <img src={mark} alt="" width="36" height="36" />
+          <div className="wordmark">
+            LOOM<span>LINE</span>
+            <small>WEAVING TIME</small>
+          </div>
         </div>
         <nav>
           <button
@@ -589,6 +585,7 @@ function App() {
         </nav>
         <div className="sidefoot">
           <button
+            aria-current={!library && view === "Settings" ? "page" : undefined}
             onClick={() => {
               setLibrary(false);
               setView("Settings");
@@ -602,6 +599,31 @@ function App() {
         </div>
       </aside>
       <main>
+        <header>
+          <div className="breadcrumb">
+            <button onClick={() => act("projects")}>Projects</button>{" "}
+            <span>/</span> <b>{p.name}</b>
+          </div>
+          <div className="actions">
+            <button
+              aria-label={library ? "Create new document" : "New project"}
+              title="New project"
+              onClick={() => act("new")}
+            >
+              <Icon name="plus" /> New
+            </button>
+            <button title="Open project" onClick={() => act("open")}>
+              <Icon name="open" /> Open
+            </button>
+            <button
+              className="primary"
+              title="Save project"
+              onClick={() => act("save")}
+            >
+              <Icon name="save" /> Save
+            </button>
+          </div>
+        </header>
         {library ? (
           <Projects
             entries={recents}
@@ -620,32 +642,14 @@ function App() {
           />
         ) : (
           <>
-            <header>
-              <div className="breadcrumb">
-                <button onClick={() => act("projects")}>Projects</button>{" "}
-                <span>/</span> <b>{p.name}</b>
-              </div>
-              <div className="actions">
-                <button
-                  aria-label="New project"
-                  title="New project"
-                  onClick={() => act("new")}
-                >
-                  <Icon name="plus" />
-                </button>
-                <button title="Open project" onClick={() => act("open")}>
-                  <Icon name="open" /> Open
-                </button>
-                <button title="Save project" onClick={() => act("save")}>
-                  <Icon name="save" /> Save
-                </button>
-              </div>
-            </header>
             <section
               className="hero"
               tabIndex={0}
               {...menu(p.name, projectMenu)}
             >
+              <div className="eyebrow">
+                {view === "Settings" ? "Project settings" : view}{" "}
+              </div>
               <h1>{p.name}</h1>
               <div className="meta">
                 <span>
@@ -671,7 +675,9 @@ function App() {
             </section>
             <div className="metrics">
               <div>
-                <small>Project progress</small>
+                <small>
+                  Project progress <Icon name="schedule" />
+                </small>
                 <strong>
                   {progress}%{" "}
                   <i className="meter">
@@ -680,30 +686,53 @@ function App() {
                 </strong>
               </div>
               <div>
-                <small>Completed tasks</small>
+                <small>
+                  Completed tasks <Icon name="check" />
+                </small>
                 <strong>
                   {leaves.filter((t) => t.progress === 100).length}{" "}
                   <em>/ {leaves.length}</em>
                 </strong>
+                <span className="metric-note">
+                  {leaves.length
+                    ? Math.round(
+                        (100 *
+                          leaves.filter((t) => t.progress === 100).length) /
+                          leaves.length,
+                      )
+                    : 0}
+                  % complete
+                </span>
               </div>
               <div>
-                <small>Milestones</small>
+                <small>
+                  Milestones <Icon name="flag" />
+                </small>
                 <strong>{leaves.filter((t) => !t.days).length}</strong>
+                <span className="metric-note">
+                  {leaves.find((t) => !t.days && t.progress < 100)?.name ??
+                    "No pending milestones"}
+                </span>
               </div>
               <div>
-                <small>Planned cost</small>
+                <small>
+                  Planned cost <Icon name="report" />
+                </small>
                 <strong>
                   {money(
                     roots.reduce((a, t) => a + s[t.id].cost, 0),
                     p,
                   )}
                 </strong>
+                <span className="metric-note">{p.currency}</span>
               </div>
             </div>
             {view === "Schedule" ? (
               <>
                 <div className="toolbar">
-                  <h2>Schedule</h2>
+                  <h2>
+                    <Icon name="schedule" /> Schedule
+                  </h2>
                   <div className="actions">
                     <label className="search">
                       <Icon name="search" />
@@ -896,23 +925,29 @@ function App() {
             ) : (
               <Settings p={p} edit={edit} />
             )}
-            <footer>
-              <span>
-                <i className={"statusdot " + (modified ? "dirty" : "")} />
-                {modified ? "Unsaved changes" : message || "Ready"}
-              </span>
-              <span>
-                {view === "Schedule" && preview && selected && preview[selected]
-                  ? fmt(preview[selected].start) +
-                    " – " +
-                    fmt(preview[selected].finish) +
-                    " · " +
-                    preview[selected].reason
-                  : view}
-              </span>
-            </footer>
           </>
         )}
+        <footer>
+          <span>
+            <i className={"statusdot " + (modified ? "dirty" : "")} />
+            {modified ? "Unsaved changes" : message || "Ready"}
+          </span>
+          <span>
+            {!library &&
+            view === "Schedule" &&
+            preview &&
+            selected &&
+            preview[selected]
+              ? fmt(preview[selected].start) +
+                " – " +
+                fmt(preview[selected].finish) +
+                " · " +
+                preview[selected].reason
+              : library
+                ? "Projects"
+                : view}
+          </span>
+        </footer>
       </main>
       {error && (
         <div role="alert" className="error">

@@ -220,10 +220,10 @@ export function Timeline({
                 height="100%"
                 fill={
                   [0, 6].includes(new Date((origin + i) * 86400000).getUTCDay())
-                    ? "#f3f1fd"
+                    ? "var(--panel)"
                     : "transparent"
                 }
-                stroke="#e8ebe5"
+                stroke="var(--border)"
                 strokeWidth=".6"
               />
             ))}
@@ -232,7 +232,7 @@ export function Timeline({
                 x1={x(today()) + zoom / 2}
                 x2={x(today()) + zoom / 2}
                 y2="100%"
-                stroke="#e75b29"
+                stroke="var(--cyan)"
                 strokeDasharray="3 4"
               />
             )}
@@ -253,7 +253,7 @@ export function Timeline({
                     key={t.id + n}
                     d={`M${x1} ${y1} h5 V${(y1 + y2) / 2} H${x2 - 6} V${y2} H${x2}`}
                     fill="none"
-                    stroke="#8e8bb3"
+                    stroke="var(--wire)"
                     strokeWidth="1.4"
                   />
                 );
@@ -461,7 +461,12 @@ export function Timeline({
                     }}
                   >
                     {!group && t.days > 0 && (
-                      <i style={{ width: r.progress + "%" }} />
+                      <>
+                        <i style={{ width: r.progress + "%" }} />
+                        <span>
+                          {r.progress ? r.progress + "%" : t.days + "d"}
+                        </span>
+                      </>
                     )}
                   </button>
                 </div>
