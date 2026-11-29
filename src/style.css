@@ -976,6 +976,9 @@ details form,
   padding: 14px;
 }
 .library-cover {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
   min-height: 240px;
   display: flex;
   align-items: center;
@@ -989,23 +992,42 @@ details form,
   margin-bottom: 24px;
   font-size: 36px;
 }
-.weave-panel {
-  width: 28%;
-  min-width: 100px;
-  height: 170px;
-  display: grid;
-  place-items: center;
-  background-color: var(--deep);
-  background-image:
-    linear-gradient(#182432 1px, transparent 1px),
-    linear-gradient(90deg, #182432 1px, transparent 1px);
-  background-size: 24px 24px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
+.hero-art {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(58%, 640px);
+  pointer-events: none;
+  z-index: -1;
 }
-.weave-panel img {
-  width: 68%;
-  max-width: 160px;
+.hero-scene {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 62%;
+  image-rendering: pixelated;
+  mask-image: linear-gradient(90deg, transparent, #000 30%);
+}
+.hero-lockup {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 18px 8% 18px 18%;
+  background: linear-gradient(0deg, #0a141eee, #0a141e99 22%, transparent 64%);
+  mask-image: linear-gradient(90deg, transparent, #000 16%);
+}
+.hero-lockup img {
+  height: 42px;
+}
+.hero-lockup .wordmark {
+  display: block;
+  font-size: 24px;
+  text-shadow: 0 1px 4px #050f19;
+}
+.hero-lockup small {
+  font-size: 10px;
 }
 .library-content {
   margin-top: 22px;
@@ -1198,12 +1220,23 @@ details form,
   .metric-note {
     display: none;
   }
-  .weave-panel {
-    min-width: 55px;
-    height: 100px;
+  .library-cover {
+    flex-direction: column;
+    align-items: stretch;
+    padding-bottom: 0;
   }
-  .weave-panel img {
-    max-width: 90%;
+  .hero-art {
+    position: relative;
+    inset: auto;
+    width: auto;
+    height: 150px;
+    margin-inline: -20px;
+  }
+  .hero-scene, .hero-lockup {
+    mask-image: linear-gradient(180deg, transparent, #000 22%);
+  }
+  .hero-lockup {
+    padding-left: 20px;
   }
   .settings-grid {
     grid-template-columns: 1fr;

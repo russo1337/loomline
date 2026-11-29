@@ -1,7 +1,8 @@
 import { useMenu } from "./contextMenu";
 import { Icon } from "./icons";
 import { desktop, type Recent } from "./io";
-import weave from "../assets/project-weave.svg";
+import loomScene from "../assets/loom-scene.png";
+import mark from "../assets/mark.svg";
 
 type Props = {
   entries: Recent[];
@@ -49,8 +50,12 @@ export function Projects({
             </button>
           </div>
         </div>
-        <div className="weave-panel" aria-hidden="true">
-          <img src={weave} alt="" />
+        <div className="hero-art">
+          <img className="hero-scene" src={loomScene} alt="The great loom from the game Loom" />
+          <div className="hero-lockup">
+            <img src={mark} alt="" />
+            <div className="wordmark">LOOM<span>LINE</span><small>WEAVING TIME</small></div>
+          </div>
         </div>
       </div>
       <div className="library-content">
