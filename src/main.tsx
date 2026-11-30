@@ -128,7 +128,7 @@ function App() {
     void run(async () => {
       const old = live.current,
         q = structuredClone(old.p);
-      fn(q);
+      if (fn(q) === false) return;
       const v = { p: q, s: await compute(q) };
       undo.current = [...undo.current.slice(-99), old];
       redo.current = [];
@@ -845,6 +845,26 @@ function App() {
                       taskActions={taskActions}
                       add={add}
                       indent={indent}
+                      stepHandle={(id, field, step) =>
+                        edit((q) => {
+                          const task = q.tasks.find((t) => t.id === id);
+                          if (
+                            !task ||
+                            !task.days ||
+                            q.tasks.some((t) => t.parent === id)
+                          )
+                            return false;
+                          const next =
+                            field === "days"
+                              ? Math.max(1, Math.min(36500, task.days + step))
+                              : Math.max(
+                                  0,
+                                  Math.min(100, task.progress + step),
+                                );
+                          if (next === task[field]) return false;
+                          task[field] = next;
+                        })
+                      }
                       drag={drag}
                       cancel={cancelDrag}
                       focusId={focus}

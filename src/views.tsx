@@ -139,12 +139,12 @@ export function People({
                         type={i < 2 ? "text" : "number"}
                         min={0}
                         change={(v) =>
-                          edit((q) =>
+                          edit((q) => {
                             Object.assign(
                               q.resources.find((x) => x.id === r.id)!,
                               { [key]: i < 2 ? v : Number(v) },
-                            ),
-                          )
+                            );
+                          })
                         }
                       />
                     ),

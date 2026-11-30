@@ -51,6 +51,7 @@ type Props = {
   add: (under?: string) => void;
   indent: (id: string, out: boolean) => void;
   drag: (id: string, change: BarEdit, commit: boolean) => void;
+  stepHandle: (id: string, field: "days" | "progress", step: number) => void;
   cancel: () => void;
   focusId: string | null;
   consumeFocus: () => void;
@@ -74,6 +75,7 @@ export function Timeline({
   add,
   indent,
   drag,
+  stepHandle,
   cancel,
   focusId,
   consumeFocus,
@@ -601,16 +603,11 @@ export function Timeline({
                                 : 0;
                             if (!step) return;
                             e.preventDefault();
-                            const next = Math.min(
-                              max,
-                              Math.max(min, value + step),
+                            stepHandle(
+                              t.id,
+                              duration ? "days" : "progress",
+                              step,
                             );
-                            if (next !== value)
-                              drag(
-                                t.id,
-                                duration ? { days: next } : { progress: next },
-                                true,
-                              );
                           }}
                         />
                       );

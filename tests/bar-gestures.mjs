@@ -82,4 +82,29 @@ export async function checkBarGestures(app, page, file, sample) {
   await expect(completion).toHaveAttribute("aria-valuenow", "100");
   await undo.click();
   await expect(undo).toBeDisabled();
+
+  // Dispatch in one turn so both presses see the same rendered slider value.
+  const pressTogether = (slider, keys) =>
+    slider.evaluate((el, keys) => {
+      for (const key of keys)
+        el.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+    }, keys);
+  for (const [slider, away, atLimit, values] of [
+    [completion, "ArrowLeft", "ArrowRight", ["98", "99", "100"]],
+    [duration, "ArrowRight", "ArrowLeft", ["3", "2", "1"]],
+  ]) {
+    await pressTogether(slider, [atLimit, away, away]);
+    await expect(slider).toHaveAttribute("aria-valuenow", values[0]);
+    await undo.click();
+    await expect(slider).toHaveAttribute("aria-valuenow", values[1]);
+    await undo.click();
+    await expect(slider).toHaveAttribute("aria-valuenow", values[2]);
+    await expect(undo).toBeDisabled();
+  }
 }
