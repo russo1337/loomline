@@ -1,7 +1,14 @@
 import { useMenu, type TaskActions } from "./contextMenu";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { day, iso, ordered, today, type Project, type Task } from "./model";
-import type { Schedule } from "./schedule";
+import { calendar, type Schedule } from "./schedule";
 import { Icon } from "./icons";
 export const fmt = (
   date: string,
@@ -12,6 +19,22 @@ export const fmt = (
   );
 const ROW = 43,
   COL = 300;
+export type BarEdit =
+  { start: string } | { days: number } | { progress: number };
+type DragMode = "move" | "duration" | "completion";
+type BarGesture = {
+  id: string;
+  pointerId: number;
+  mode: DragMode;
+  x: number;
+  width: number;
+  zoom: number;
+  start: number;
+  finish: number;
+  days: number;
+  progress: number;
+  last: number;
+};
 type Props = {
   taskActions: TaskActions;
   p: Project;
@@ -27,7 +50,8 @@ type Props = {
   rename: (id: string, v: string) => void;
   add: (under?: string) => void;
   indent: (id: string, out: boolean) => void;
-  drag: (id: string, start: string, commit: boolean) => void;
+  drag: (id: string, change: BarEdit, commit: boolean) => void;
+  stepHandle: (id: string, field: "days" | "progress", step: number) => void;
   cancel: () => void;
   focusId: string | null;
   consumeFocus: () => void;
@@ -51,6 +75,7 @@ export function Timeline({
   add,
   indent,
   drag,
+  stepHandle,
   cancel,
   focusId,
   consumeFocus,
@@ -67,12 +92,101 @@ export function Timeline({
       width: 1050,
     }),
     [editing, setEditing] = useState<string | null>(null);
-  const pointer = useRef<{
-    id: string;
-    x: number;
-    start: number;
-    delta: number;
-  } | null>(null);
+  const pointer = useRef<BarGesture | null>(null);
+  const [active, setActive] = useState<DragMode | null>(null);
+  const { working } = useMemo(() => calendar(p), [p]);
+
+  const stopDrag = () => {
+    pointer.current = null;
+    setActive(null);
+    cancel();
+  };
+  useEffect(() => {
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && pointer.current) {
+        event.preventDefault();
+        stopDrag();
+      }
+    };
+    window.addEventListener("keydown", onEscape);
+    return () => {
+      window.removeEventListener("keydown", onEscape);
+      if (pointer.current) cancel();
+    };
+  }, [cancel]);
+
+  const beginDrag = (
+    e: ReactPointerEvent,
+    mode: DragMode,
+    task: Task,
+    width: number,
+  ) => {
+    if (
+      pointer.current ||
+      e.button !== 0 ||
+      (e.ctrlKey && /Mac/.test(navigator.platform))
+    )
+      return;
+    select(task.id);
+    pointer.current = {
+      id: task.id,
+      mode,
+      pointerId: e.pointerId,
+      x: e.clientX,
+      zoom,
+      width,
+      start: day(s[task.id].start),
+      finish: day(s[task.id].finish),
+      days: task.days,
+      progress: task.progress,
+      last: 0,
+    };
+    setActive(mode);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const trackDrag = (e: ReactPointerEvent, commit: boolean) => {
+    const g = pointer.current;
+    if (!g || g.pointerId !== e.pointerId) return;
+    const pixels = e.clientX - g.x;
+    const offset = Math.round(pixels / g.zoom);
+    let delta = offset;
+    let change: BarEdit;
+    if (g.mode === "completion") {
+      const progress =
+        pixels === 0
+          ? g.progress
+          : Math.max(
+              0,
+              Math.min(100, Math.round(g.progress + (pixels * 100) / g.width)),
+            );
+      delta = progress - g.progress;
+      change = { progress };
+    } else if (g.mode === "duration") {
+      const target = g.finish + offset;
+      let days = g.days;
+      for (
+        let date = Math.min(g.finish, target) + 1;
+        date <= Math.max(g.finish, target);
+        date++
+      ) {
+        if (working(date)) days += Math.sign(offset);
+      }
+      days = Math.max(1, Math.min(36500, days));
+      delta = days - g.days;
+      change = { days };
+    } else {
+      change = { start: iso(g.start + offset) };
+    }
+    if (!commit && delta === g.last) return;
+    g.last = delta;
+    if (commit) {
+      pointer.current = null;
+      setActive(null);
+    }
+    if (delta === 0) cancel();
+    else drag(g.id, change, commit);
+  };
   const all = useMemo(() => ordered(p), [p]),
     parents = useMemo(() => new Set(p.tasks.map((t) => t.parent)), [p]);
   const rows = useMemo(() => {
@@ -395,7 +509,18 @@ export function Timeline({
                 </div>
                 <div
                   role="gridcell"
-                  className="barcell"
+                  className={
+                    "barcell" +
+                    (active && pointer.current?.id === t.id ? " dragging" : "")
+                  }
+                  onPointerMove={(e) => trackDrag(e, false)}
+                  onPointerUp={(e) => trackDrag(e, true)}
+                  onLostPointerCapture={(e) => {
+                    if (pointer.current?.pointerId === e.pointerId) stopDrag();
+                  }}
+                  onPointerCancel={(e) => {
+                    if (pointer.current?.pointerId === e.pointerId) stopDrag();
+                  }}
                   style={{ left: COL + barX, width: barW }}
                 >
                   <button
@@ -425,39 +550,7 @@ export function Timeline({
                     }
                     onDoubleClick={() => selectedTask(t)}
                     onPointerDown={(e) => {
-                      if (
-                        group ||
-                        e.button !== 0 ||
-                        (e.ctrlKey && /Mac/.test(navigator.platform))
-                      )
-                        return;
-                      select(t.id);
-                      pointer.current = {
-                        id: t.id,
-                        x: e.clientX,
-                        start: day(r.start),
-                        delta: 0,
-                      };
-                      e.currentTarget.setPointerCapture(e.pointerId);
-                    }}
-                    onPointerMove={(e) => {
-                      const v = pointer.current;
-                      if (!v || v.id !== t.id) return;
-                      const delta = Math.round((e.clientX - v.x) / zoom);
-                      if (delta !== v.delta) {
-                        v.delta = delta;
-                        drag(t.id, iso(v.start + delta), false);
-                      }
-                    }}
-                    onPointerCancel={() => {
-                      pointer.current = null;
-                      cancel();
-                    }}
-                    onPointerUp={() => {
-                      const v = pointer.current;
-                      pointer.current = null;
-                      if (v?.delta) drag(t.id, iso(v.start + v.delta), true);
-                      else cancel();
+                      if (!group) beginDrag(e, "move", t, barW);
                     }}
                   >
                     {!group && t.days > 0 && (
@@ -469,6 +562,77 @@ export function Timeline({
                       </>
                     )}
                   </button>
+                  {!group &&
+                    t.days > 0 &&
+                    (["duration", "completion"] as const).map((mode) => {
+                      const duration = mode === "duration";
+                      const value = duration
+                        ? Math.round(r.work / p.calendar.hours)
+                        : r.progress;
+                      const min = duration ? 1 : 0,
+                        max = duration ? 36500 : 100;
+                      return (
+                        <span
+                          key={mode}
+                          role="slider"
+                          tabIndex={0}
+                          className={"bar-handle " + mode}
+                          aria-label={
+                            (duration ? "Duration" : "Completion") +
+                            " of " +
+                            t.name
+                          }
+                          aria-valuemin={min}
+                          aria-valuemax={max}
+                          aria-valuenow={value}
+                          aria-valuetext={
+                            duration ? value + " working days" : value + "%"
+                          }
+                          style={
+                            duration ? undefined : { left: r.progress + "%" }
+                          }
+                          onPointerDown={(e) => beginDrag(e, mode, t, barW)}
+                          onKeyDown={(e) => {
+                            if (pointer.current) return;
+                            const step = ["ArrowRight", "ArrowUp"].includes(
+                              e.key,
+                            )
+                              ? 1
+                              : ["ArrowLeft", "ArrowDown"].includes(e.key)
+                                ? -1
+                                : 0;
+                            if (!step) return;
+                            e.preventDefault();
+                            stepHandle(
+                              t.id,
+                              duration ? "days" : "progress",
+                              step,
+                            );
+                          }}
+                        />
+                      );
+                    })}
+                  {active && pointer.current?.id === t.id && (
+                    <span
+                      className={"bar-feedback " + active}
+                      style={{
+                        left:
+                          active === "completion"
+                            ? r.progress + "%"
+                            : active === "duration"
+                              ? "100%"
+                              : 0,
+                      }}
+                    >
+                      {active === "completion"
+                        ? r.progress + "%"
+                        : active === "duration"
+                          ? Math.round(r.work / p.calendar.hours) +
+                            " working days · " +
+                            fmt(r.finish)
+                          : fmt(r.start) + " – " + fmt(r.finish)}
+                    </span>
+                  )}
                 </div>
                 {b && (
                   <div

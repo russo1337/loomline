@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   day,
@@ -14,7 +14,7 @@ import {
 import { schedule, type Schedule } from "./schedule";
 import { desktop, browse, download, draft, serialize } from "./io";
 import { Inspector, type Edit } from "./editor";
-import { Timeline, fmt } from "./timeline";
+import { Timeline, fmt, type BarEdit } from "./timeline";
 import { Network, People, Reports, Settings, money } from "./views";
 import { Icon } from "./icons";
 import { Projects } from "./projects";
@@ -128,7 +128,7 @@ function App() {
     void run(async () => {
       const old = live.current,
         q = structuredClone(old.p);
-      fn(q);
+      if (fn(q) === false) return;
       const v = { p: q, s: await compute(q) };
       undo.current = [...undo.current.slice(-99), old];
       redo.current = [];
@@ -355,22 +355,32 @@ function App() {
     setCollapsed(new Set());
     setInspecting(true);
   };
-  const drag = (id: string, start: string, commit: boolean) => {
+  const cancelDrag = useCallback(() => {
+    previewId.current++;
+    setPreview(null);
+  }, []);
+  const drag = (id: string, change: BarEdit, commit: boolean) => {
+    const apply = (q: Project) => {
+      Object.assign(
+        q.tasks.find((task) => task.id === id)!,
+        change,
+      );
+    };
     if (commit) {
-      setPreview(null);
-      edit((q) => {
-        q.tasks.find((t) => t.id === id)!.start = start;
-      });
+      cancelDrag();
+      edit(apply);
       return;
     }
-    const n = ++previewId.current,
-      q = structuredClone(p);
-    q.tasks.find((t) => t.id === id)!.start = start;
+    const n = ++previewId.current;
+    const q = structuredClone(p);
+    apply(q);
     void compute(q)
-      .then((s) => {
-        if (n === previewId.current) setPreview(s);
+      .then((result) => {
+        if (n === previewId.current) setPreview(result);
       })
-      .catch((e) => setError(e.message));
+      .catch((e) => {
+        if (n === previewId.current) setError(e.message);
+      });
   };
   const groups = new Set(p.tasks.map((t) => t.parent)),
     leaves = p.tasks.filter((t) => !groups.has(t.id)),
@@ -835,11 +845,28 @@ function App() {
                       taskActions={taskActions}
                       add={add}
                       indent={indent}
+                      stepHandle={(id, field, step) =>
+                        edit((q) => {
+                          const task = q.tasks.find((t) => t.id === id);
+                          if (
+                            !task ||
+                            !task.days ||
+                            q.tasks.some((t) => t.parent === id)
+                          )
+                            return false;
+                          const next =
+                            field === "days"
+                              ? Math.max(1, Math.min(36500, task.days + step))
+                              : Math.max(
+                                  0,
+                                  Math.min(100, task.progress + step),
+                                );
+                          if (next === task[field]) return false;
+                          task[field] = next;
+                        })
+                      }
                       drag={drag}
-                      cancel={() => {
-                        previewId.current++;
-                        setPreview(null);
-                      }}
+                      cancel={cancelDrag}
                       focusId={focus}
                       consumeFocus={() => setFocus(null)}
                       origin={day(start) - 2}

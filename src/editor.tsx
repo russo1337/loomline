@@ -9,7 +9,8 @@ import {
 } from "./model";
 import type { Schedule } from "./schedule";
 import { Icon } from "./icons";
-export type Edit = (fn: (p: Project) => void) => void;
+// Return false when a queued edit has nothing to change.
+export type Edit = (fn: (p: Project) => void | false) => void;
 export function Field({
   label,
   value,

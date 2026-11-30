@@ -1,3 +1,4 @@
+import { checkBarGestures } from "./bar-gestures.mjs";
 import { checkLibraryFixes } from "./library-regressions.mjs";
 import { checkContextMenuFixes } from "./context-menu-regressions.mjs";
 import { _electron as electron, expect } from "@playwright/test";
@@ -264,6 +265,7 @@ try {
     path.join(dir, "context-regression.loomline"),
   );
   await checkLibraryFixes(app, page);
+  await checkBarGestures(app, page, path.join(dir, "bar-gestures.loomline"), data);
   if (errors.length) throw Error(errors.join("\n"));
   console.log(
     "Desktop editing, undo, baseline, file exchange, recovery and navigation passed.",
